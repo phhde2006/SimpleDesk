@@ -86,7 +86,7 @@ namespace Deck
         {
             if(k<1||k>4)throw new ArgumentOutOfRangeException("k");
             if(e.Linked)library.Regroup(e,k);
-            else{e.Group=k;Choices.Save(session.Demo,session.Entries);}
+            else{e.Group=k;session.SaveGroups();}
             Redraw(false);
         }
         internal void AddReferences(int k,string[] paths)
@@ -98,7 +98,7 @@ namespace Deck
                 int n=library.Add(indexed.Except(chosen.Select(item=>item.Path),StringComparer.OrdinalIgnoreCase),k,session.Entries);
                 if(chosen.Length>0){
                     foreach(var item in chosen)item.Group=k;
-                    Choices.Save(session.Demo,session.Entries);
+                    session.SaveGroups();
                 }
                 if(n==0&&chosen.Length==0)return;
                 SetGroup(k);

@@ -140,6 +140,28 @@ namespace Deck
             popup=new Popup{AllowsTransparency=true,StaysOpen=false,Placement=PlacementMode.MousePoint,HorizontalOffset=-16,VerticalOffset=-15,Child=card};
             card.PreviewKeyDown+=delegate(object s,KeyEventArgs e){if(e.Key==Key.Escape){popup.IsOpen=false;e.Handled=true;}};
         }
+        internal void Primary(string label,string hint,Action action)
+        {
+            var ink=ui.Night?Art.B("402A30"):Brushes.White;
+            var row=new DockPanel{Margin=new Thickness(11,8,11,8)};
+            var flower=new Image{Source=Sakura.MakeFlower(),Width=29,Height=29,Margin=new Thickness(0,0,9,0)};
+            row.Children.Add(flower);
+            var arrow=Art.Symbol("M9,5 L16,12 9,19",ink,16);
+            arrow.Margin=new Thickness(9,0,0,0);DockPanel.SetDock(arrow,Dock.Right);row.Children.Add(arrow);
+            var words=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
+            words.Children.Add(ui.Label(label,16,ink,true));
+            if(!String.IsNullOrEmpty(hint)){
+                var note=ui.Label(hint,12.5,ink);note.Margin=new Thickness(0,4,0,0);words.Children.Add(note);
+            }
+            row.Children.Add(words);
+            var fill=ui.Night?Art.Grad("FFD9C8","EEA8B4",22):Art.Grad("964D5C","87473F",22);
+            var hot=Art.B(ui.Night?"FFE0D6":"773842");
+            var b=ui.ActionButton(row,label,delegate{popup.IsOpen=false;action();},10,fill,hot);
+            b.MouseLeave+=delegate{b.Background=b.IsKeyboardFocused?hot:(Brush)fill;};
+            b.ToolTip=null;b.Margin=new Thickness(0,0,0,4);
+            AutomationProperties.SetHelpText(b,hint??"");
+            items.Children.Insert(0,b);
+        }
         internal void Add(string title,Action action,bool prominent=false)
         {
             var t=ui.Label(title,14,prominent?ui.Accent:ui.Ink,prominent);

@@ -66,6 +66,7 @@ namespace Deck
                 Dock.StartWatching();RefreshLayers(true);
                 if(session.Warning!=null)tray.ShowBalloonTip(5000,"简桌",session.Warning,Forms.ToolTipIcon.Info);
                 CheckDesktop();
+                OfferSetup();
             };
             Deactivated+=delegate{if(!dialog&&!MenuOpen&&Expanded&&!Fan.ReceivingDrop)Collapse();};
             PreviewKeyDown+=Keys;
@@ -73,9 +74,10 @@ namespace Deck
             Closing+=delegate(object o,System.ComponentModel.CancelEventArgs e)
             {
                 if(closing)return;
-                try{session.Lease.Restore();}
+                try{Deployment.ReleaseIcons();session.Lease.Restore();}
                 catch(Exception ex){e.Cancel=true;Warn(ex.Message);return;}
                 closing=true;updateTimer.Stop();
+                if(setupWindow!=null)setupWindow.Close();
                 Fan.Stop();
                 if(menu!=null)menu.Close();
                 if(tray!=null){tray.Visible=false;tray.Dispose();}
@@ -107,7 +109,7 @@ namespace Deck
         {
             if(Dock==null)return;
             Dock.Refresh(screen,read);
-            if(!prefs.NoDock)Dock.Show();else Dock.Hide();
+            if(!DockHidden)Dock.Show();else Dock.Hide();
             SetLayer(Win.IsDesk(Win.GetForegroundWindow()));
         }
         void SetLayer(bool raised)
@@ -124,7 +126,7 @@ namespace Deck
                 Redraw(false);
                 tray.ShowBalloonTip(3500,"简桌","恢复助手已停止，图标已还原。重新打开程序可继续收纳。",Forms.ToolTipIcon.Info);
             }
-            if(dialog||MenuOpen||Fan.ReceivingDrop)return;
+            if(dialog||MenuOpen||Fan.ReceivingDrop||setupWindow!=null)return;
             IntPtr current=Win.GetForegroundWindow();
             if(current==IntPtr.Zero)return;
             if(current==Win.Handle(this)||current==Win.Handle(Dock)||Dock.IsShortcutWindow(current)){foreground=IntPtr.Zero;desktopSettling=0;return;}
@@ -145,6 +147,7 @@ namespace Deck
         }
         internal void Summon()
         {
+            if(setupWindow!=null){setupWindow.Activate();return;}
             if(dialog||closing)return;
             if(WindowState==WindowState.Minimized)WindowState=WindowState.Normal;
             Show();Activate();Win.SetForegroundWindow(Win.Handle(this));SetGroup(previous);
@@ -311,11 +314,13 @@ namespace Deck
         internal void MainMenu()
         {
             NewMenu();
+            if(SetupActive)menu.Primary("一键复原","恢复部署前的桌面和分组",ShowSetup);
+            else menu.Primary("一键部署","收起桌面图标，整理文件夹",ShowSetup);
             menu.Add("分组与入口…",delegate{Configure(0);},true);
             menu.Add("添加文件到分组…",SelectDestination);
             menu.Add("管理文件夹…",Manage);
             menu.Add(session.Demo?"打开体验区":"打开桌面目录",delegate{Safe(delegate{OpenFolder(Store.Root(session.Demo));Collapse();});});
-            menu.Add(session.Lease.Active?"还原目录，保留入口":"重新收纳…",delegate{if(session.Lease.Active)Restore();else Manage();});
+            if(!SetupActive)menu.Add(session.Lease.Active?"还原目录，保留入口":"重新收纳…",delegate{if(session.Lease.Active)Restore();else Manage();});
             menu.Line();
             menu.Add("外观设置   ›",Appearance,true);
             menu.Add("添加快捷方式…",PickLink);
@@ -360,15 +365,21 @@ namespace Deck
             NewMenu();
             menu.Options("右侧菜单",new[]{"A  半月","B  弦月","C  折扇"},(int)prefs.Shape,delegate(int k){SelectStyle((FanShape)k);});
             menu.Options("底部应用栏",new[]{"透明细边","透明无框","磨砂圆角"},(int)prefs.Finish,delegate(int k){SelectDock((DockFinish)k);});
-            menu.Options("文件夹面板",new[]{"浅米白","透玻璃","石墨灰"},prefs.Material,delegate(int k){SetLook(k,prefs.NoDock);});
+            menu.Options("文件夹面板",new[]{"浅米白","透玻璃","石墨灰"},prefs.Material,delegate(int k){SetLook(k,DockHidden);});
             menu.Line();
             menu.Add(prefs.Motion?"关闭粒子和动效":"开启动效和粒子",delegate{prefs.Motion=!prefs.Motion;ApplyAppearance();});
-            menu.Add(prefs.NoDock?"显示应用栏":"隐藏应用栏",delegate{SetLook(prefs.Material,!prefs.NoDock);});
+            menu.Add(DockHidden?"显示应用栏":"隐藏应用栏",delegate{SetLook(prefs.Material,!DockHidden);});
             return menu;
         }
         internal void SetLook(int m,bool off)
         {
-            prefs.Material=m;prefs.NoDock=off;
+            prefs.Material=m;
+            if(session.Setup==null)prefs.NoDock=off;
+            else if(session.Setup.DockOff!=off)
+            {
+                session.Setup.DockOff=off;
+                Safe(session.SaveGroups);
+            }
             Redraw(false);RefreshLayers(false);if(live)Safe(prefs.Save);
         }
         void ItemMenu(Entry entry)
@@ -410,7 +421,10 @@ namespace Deck
                 Collapse();
             });
         }
-        internal void Restore(){Safe(delegate{session.Lease.Restore();Profile.Disarm();Redraw(false);});}
+        internal void Restore(){Safe(delegate{
+            try{Deployment.Undo(session,false);}
+            finally{session.Lease.Restore();Profile.Disarm();RefreshSetup();}
+        });}
         void Manage()
         {
             if(dialog)return;

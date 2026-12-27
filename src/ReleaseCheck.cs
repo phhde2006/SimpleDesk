@@ -3,21 +3,26 @@ using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Reflection;
+using System.Threading;
 
 namespace Deck
 {
-    // Only HEAD the public stable tag and an exact Windows asset. Never follow an asset redirect,
-    // parse executable instructions from a release, or send a local path or an account token.
-    internal sealed class ReleaseCheck
+    // The GitHub path only reads response headers. A Tencent mirror serves the same two
+    // files as a GitHub release. The executable never takes a download URL from the network.
+    internal sealed partial class ReleaseCheck
     {
         internal const string Site="https://github.com/phhde2006/SimpleDesk/releases/";
         internal const string Latest=Site+"latest";
         internal static readonly Version Current=new Version(Assembly.GetExecutingAssembly().GetName().Version.ToString(3));
         internal readonly Version Version;
         internal readonly string Package;
+        internal readonly UpdateChannel Source;
         internal bool Newer { get {return Package!=null;} }
-        internal string Page {get{return Site+"tag/v"+Version;}}
-        internal ReleaseCheck(Version version,string package){Version=version;Package=package;}
+        internal string Page {get{return Source==UpdateChannel.Tencent?TencentBase+Package:Site+"tag/v"+Version;}}
+        internal ReleaseCheck(Version version,string package,UpdateChannel source=UpdateChannel.GitHub)
+        {
+            Version=version;Package=package;Source=source;
+        }
         internal static Version StableTag(string location)
         {
             const string prefix=Site+"tag/v";
@@ -38,13 +43,18 @@ namespace Deck
                    (uri.Host=="release-assets.githubusercontent.com"||uri.Host=="objects.githubusercontent.com")&&
                    uri.AbsolutePath.Length>1;
         }
-        static HttpWebResponse Head(string address)
+        static HttpWebResponse Request(string address,string method,int timeout,CancellationToken cancel)
         {
+            cancel.ThrowIfCancellationRequested();
             var req=(HttpWebRequest)WebRequest.Create(address);
-            req.Method="HEAD";req.AllowAutoRedirect=false;req.UserAgent="SimpleDesk";
-            req.UseDefaultCredentials=false;req.Timeout=7500;req.ReadWriteTimeout=7500;
+            req.Method=method;req.AllowAutoRedirect=false;req.UserAgent="SimpleDesk";
+            req.UseDefaultCredentials=false;req.Timeout=timeout;req.ReadWriteTimeout=timeout;
+            req.CachePolicy=new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.NoCacheNoStore);
             req.MaximumResponseHeadersLength=64;
-            try{return (HttpWebResponse)req.GetResponse();}
+            try
+            {
+                using(cancel.Register(req.Abort))return (HttpWebResponse)req.GetResponse();
+            }
             catch(WebException ex)
             {
                 var response=ex.Response as HttpWebResponse;
@@ -53,17 +63,17 @@ namespace Deck
                 throw;
             }
         }
-        static string FindLatest()
+        static string FindLatest(CancellationToken cancel)
         {
-            using(var response=Head(Latest))
+            using(var response=Request(Latest,"HEAD",7500,cancel))
             {
                 if(!Redirect((int)response.StatusCode))throw new InvalidDataException("暂时无法读取发布页。");
                 return response.Headers["Location"];
             }
         }
-        static bool Exists(string address)
+        static bool Exists(string address,CancellationToken cancel)
         {
-            using(var response=Head(address))
+            using(var response=Request(address,"HEAD",7500,cancel))
             {
                 if(response.StatusCode==HttpStatusCode.NotFound)return false;
                 if(AssetAvailable((int)response.StatusCode,response.Headers["Location"],response.ContentLength))return true;
@@ -82,7 +92,10 @@ namespace Deck
             }
             throw new InvalidDataException("新版本还没有可用的 Windows x64 安装包。");
         }
-        internal static ReleaseCheck Check(Version current){return Query(current,FindLatest,Exists);}
+        static ReleaseCheck CheckGitHub(Version current,CancellationToken cancel)
+        {
+            return Query(current,()=>FindLatest(cancel),url=>Exists(url,cancel));
+        }
     }
 
     internal sealed class UpdateRecord

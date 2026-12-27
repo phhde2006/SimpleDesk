@@ -266,6 +266,7 @@ namespace Deck
                 if(Directory.Exists(Store.Demo)||Directory.Exists(Store.Data))throw new IOException("Use a fresh test output directory.");
                 Art.SaveIcon(Path.Combine(Store.Home,"Stack.ico"));
                 using(var fresh=new Session())Check(!fresh.Demo && !fresh.Entries.Any() && !Profile.Load(fresh) && !Directory.Exists(Store.Demo),"fresh profile has empty groups and never seeds or hides desktop items");
+                DeploymentChecks();
                 using(var s=new Session(true)){CoreTests(s); Simulation(s); TestRestart(s); ViewTests(s,args.Contains("--preview"));}
                 Check(!File.Exists(Store.Journal)&&Store.Scan(true).Count==12,"clean application shutdown");
                 Console.WriteLine("TOTAL "+done+" passed");return 0;

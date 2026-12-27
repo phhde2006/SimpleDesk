@@ -249,7 +249,7 @@ namespace Deck
         }
         internal static List<Pin> Read(){
             var profile=Personal.Load();
-            return Compose(ReadTaskbar(),profile.Favorite,UserPins.List(),profile.Priority);
+            return Compose(ReadTaskbar(),Deployment.UsingDock?"":profile.Favorite,UserPins.List(),profile.Priority);
         }
     }
 }

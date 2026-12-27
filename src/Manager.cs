@@ -23,7 +23,7 @@ namespace Deck
         internal Manager(Session s,UI theme)
         {
             ui=theme;session=s;demo=s.Demo;
-            Title="管理文件夹";FontFamily=UI.Font;Width=560;Height=Math.Min(SystemParameters.WorkArea.Height-36,640);
+            Title="管理文件夹";FontFamily=UI.Font;Width=Math.Min(560,SystemParameters.WorkArea.Width-12);Height=Math.Min(SystemParameters.WorkArea.Height-36,640);
             WindowStartupLocation=WindowStartupLocation.CenterScreen;ShowInTaskbar=false;
             WindowStyle=WindowStyle.None;ResizeMode=ResizeMode.NoResize;AllowsTransparency=true;Background=Brushes.Transparent;
             var card=ui.Surface(Width-44,Height-44,22);card.Margin=new Thickness(22);
@@ -34,6 +34,7 @@ namespace Deck
             head.Children.Add(title);main.Children.Add(head);
             var source=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(0,12,0,10)};DockPanel.SetDock(source,Dock.Top);
             demoTab=ui.TextButton("体验区",delegate{if(!demo)Refresh(true);});
+            if(s.Setup!=null){demoTab.IsEnabled=false;demoTab.Opacity=.45;}
             liveTab=ui.TextButton("本机桌面",delegate{if(demo)Refresh(false);});
             liveTab.Margin=new Thickness(8,0,0,0);
             source.Children.Add(demoTab);source.Children.Add(liveTab);
@@ -41,7 +42,7 @@ namespace Deck
             main.Children.Add(source);
             var bottom=new StackPanel();DockPanel.SetDock(bottom,Dock.Bottom);
             hide=ui.Check(ui.Label("隐藏所选目录（资源管理器也会隐藏）",14,ui.Ink,true),"隐藏所选目录（资源管理器也会隐藏）");
-            hide.Margin=new Thickness(0,13,0,5);hide.IsEnabled=s.CanHide && !Store.SuperHidden;
+            hide.Margin=new Thickness(0,13,0,5);hide.IsEnabled=s.Setup==null && s.CanHide && !Store.SuperHidden;
             hide.Opacity=hide.IsEnabled?1:.55;
             bottom.Children.Add(hide);
             details=ui.Label("",13,ui.Muted);details.TextWrapping=TextWrapping.Wrap;details.LineHeight=20;details.MinHeight=61;
@@ -69,6 +70,7 @@ namespace Deck
                 "仅给所选顶层目录临时添加“隐藏”和“系统”属性。资源管理器和部分同步、搜索工具可能忽略它们。退出时还原，文件位置不变。":
                 "只保留入口，资源管理器和开发工具可以正常找到这些目录。要保持桌面整洁，可在桌面右键的“查看”中关闭“显示桌面图标”。";
             if(!hide.IsEnabled)details.Text="当前仅可创建入口。请检查恢复助手或系统“显示受保护文件”设置。";
+            if(session.Setup!=null)details.Text="一键部署中，目录属性保持不变。此处的选择和改组仅用于本次部署。一键复原后将使用原有分组。";
         }
         void GroupOptions(StackPanel bar,Entry e)
         {

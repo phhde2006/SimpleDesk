@@ -10,10 +10,12 @@ using System.Globalization;
 
 [assembly: AssemblyTitle("简桌")]
 [assembly: AssemblyProduct("简桌 · SimpleDesk")]
-[assembly: AssemblyInformationalVersion("1.0.1")]
+[assembly: AssemblyInformationalVersion("1.0.2")]
+// csc.exe does not infer the target from the installed runtime. Let Windows choose modern TLS.
+[assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 [assembly: AssemblyDescription("Windows 桌面旋展目录与应用栏，保留项目原路径")]
-[assembly: AssemblyVersion("1.0.1.0")]
-[assembly: AssemblyFileVersion("1.0.1.0")]
+[assembly: AssemblyVersion("1.0.2.0")]
+[assembly: AssemblyFileVersion("1.0.2.0")]
 namespace Deck
 {
     internal sealed class Guard
@@ -50,7 +52,14 @@ namespace Deck
                 using(var locked=new Mutex(false,LockName))
                 {
                     try {if(!locked.WaitOne(3000)) return 0;}catch(AbandonedMutexException){}
-                    try { if(File.Exists(Store.Journal)) {Store.Prepare();Store.Recover();} }
+                    try
+                    {
+                        if(File.Exists(Store.Journal)||Deployment.NeedsRecovery)
+                        {
+                            Store.Prepare();
+                            try{Deployment.ReleaseIcons();}finally{Store.Recover();}
+                        }
+                    }
                     finally{locked.ReleaseMutex();}
                 }
                 return 0;
@@ -61,13 +70,15 @@ namespace Deck
     internal sealed class Session : IDisposable
     {
         internal readonly Lease Lease=new Lease();
+        internal Deployment Setup;
         Process guardian;
         internal bool Demo=true; internal bool IsHidden {get{return Lease.Active;}}
         internal System.Collections.Generic.List<Entry> Entries;
         internal string Warning;
         internal Session(bool samples=false)
         {
-            Store.Prepare();Store.Recover();
+            Store.Prepare();
+            try{Deployment.ReleaseIcons();}finally{Store.Recover();}
             Demo=Profile.Exists?Profile.HasDemo():samples;
             if(!Demo){Entries=new System.Collections.Generic.List<Entry>();return;}
             Store.Seed();
@@ -81,7 +92,8 @@ namespace Deck
             {
                 bool hide=Profile.Load(this); guardian=Guard.Start();
                 CanHide=true;
-                if(hide)Lease.Apply(Demo,Entries);
+                if(Deployment.Exists)Deployment.Begin(this,null,true,hide);
+                else if(hide)Lease.Apply(Demo,Entries);
             }
             catch(Exception ex){Warning=ex.Message;}
         }
@@ -90,12 +102,22 @@ namespace Deck
         {
             if(!CanHide || guardian==null || !guardian.HasExited)return false;
             CanHide=false;
-            Lease.Restore();
+            try{Deployment.ReleaseIcons();}finally{Lease.Restore();}
             return true;
+        }
+        internal void SaveGroups()
+        {
+            if(Setup==null)Choices.Save(Demo,Entries);
+            else Setup.Save(Entries);
         }
         internal void Change(bool demo,System.Collections.Generic.List<Entry> next,bool hide)
         {
             if(next.Count==0 && (demo||hide))throw new InvalidOperationException("请至少选一个文件夹。");
+            if(Setup!=null)
+            {
+                if(demo||hide)throw new IOException("请先一键复原，再切换体验区或使用目录隐藏。");
+                Setup.Save(next);Entries=next;return;
+            }
             if(hide && (LostGuard() || !CanHide))throw new IOException("恢复助手未启动，请重新打开简桌。");
             // Always restore the previous group before beginning a different one.
             Lease.Restore();
@@ -103,7 +125,11 @@ namespace Deck
             Entries=next;Demo=demo;
             Choices.Save(Demo,Entries);Profile.Save(Demo,Entries,hide);
         }
-        public void Dispose(){Lease.Dispose(); if(guardian!=null){guardian.Dispose();guardian=null;}}
+        public void Dispose()
+        {
+            try{Deployment.ReleaseIcons();Deployment.UsingDock=false;}
+            finally{Lease.Dispose();if(guardian!=null){guardian.Dispose();guardian=null;}}
+        }
     }
 
     internal static class Program
@@ -114,7 +140,8 @@ namespace Deck
             if(args.Length>0 && args[0]=="--watch")return Guard.Watch(args);
             bool quit=args.Length==1 && args[0]=="--exit";bool recover=args.Length==1 && args[0]=="--restore";
             bool samples=args.Length==1 && args[0]=="--demo";
-            if(args.Length>0 && !recover && !quit && !samples)return 2;
+            bool setup=args.Length==1 && args[0]=="--setup";
+            if(args.Length>0 && !recover && !quit && !samples && !setup)return 2;
             using(var instance=new Mutex(false,Guard.LockName))
             {
                 bool acquired;
@@ -123,23 +150,31 @@ namespace Deck
                 {
                     try
                     {
-                        using(var e=EventWaitHandle.OpenExisting(Guard.LockName+(quit?".quit":recover?".restore":".show")))e.Set();
+                        using(var e=EventWaitHandle.OpenExisting(Guard.LockName+(quit?".quit":recover?".restore":setup?".setup":".show")))e.Set();
                     }catch{}
                     return 0;
                 }
                 try
                 {
-                    if(quit)return 0; if(recover){Store.Prepare();Store.Recover();Profile.Disarm();return 0;}
+                    if(quit)return 0;
+                    if(recover)
+                    {
+                        Store.Prepare();
+                        try{Deployment.UndoOffline();}finally{Store.Recover();Profile.Disarm();}
+                        return 0;
+                    }
                     using(var quitEvent=new EventWaitHandle(false,EventResetMode.AutoReset,Guard.LockName+".quit")) using(var show=new EventWaitHandle(false,EventResetMode.AutoReset,Guard.LockName+".show"))
                     using(var restore=new EventWaitHandle(false,EventResetMode.AutoReset,Guard.LockName+".restore"))
+                    using(var setupEvent=new EventWaitHandle(false,EventResetMode.AutoReset,Guard.LockName+".setup"))
                     using(var session=new Session(samples))
                     {
                         var app=new Application{ShutdownMode=ShutdownMode.OnMainWindowClose};
                         session.Begin();
 
                         var w=new Widget(session,true); app.MainWindow=w;
+                        if(setup)w.RequestSetup=true;
                         var events=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(240)};
-                        events.Tick+=delegate {if(quitEvent.WaitOne(0)){w.Close();return;}if(show.WaitOne(0)) w.Summon(); if(restore.WaitOne(0))w.Restore();w.CheckDesktop();};
+                        events.Tick+=delegate {if(quitEvent.WaitOne(0)){w.Close();return;}if(show.WaitOne(0)) w.Summon(); if(restore.WaitOne(0))w.Restore();if(setupEvent.WaitOne(0))w.ShowSetup();w.CheckDesktop();};
                         events.Start();
                         app.SessionEnding+=delegate {try{session.Dispose();}catch{}};
                         app.DispatcherUnhandledException+=delegate(object sender,DispatcherUnhandledExceptionEventArgs e)

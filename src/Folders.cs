@@ -49,6 +49,8 @@ namespace Deck
         static extern bool GetFileInformationByHandle(SafeFileHandle f, out Info info);
         [DllImport("kernel32.dll", SetLastError=true)]
         static extern bool SetFileInformationByHandle(SafeFileHandle f, int type, ref Basic info, int size);
+        [DllImport("kernel32.dll", SetLastError=true)]
+        static extern bool SetFileInformationByHandle(SafeFileHandle f, int type, ref byte info, int size);
         [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
         static extern uint GetFinalPathNameByHandle(SafeFileHandle h, StringBuilder path, int size, uint flags);
         [DllImport("shell32.dll", CharSet=CharSet.Unicode)]
@@ -75,9 +77,9 @@ namespace Deck
             if((v.Attr & 0x410) != 0x10) throw new IOException("跳过链接、重解析点和普通文件。");
             return v;
         }
-        internal Folder(string path, bool write)
+        internal Folder(string path, bool write,bool canDelete=false)
         {
-            handle=CreateFile(path, write ? 0x180u : 0x80u, 7, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero);
+            handle=CreateFile(path, canDelete?0x10080u:write ? 0x180u : 0x80u, 7, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero);
             if(handle.IsInvalid) throw new Win32Exception();
             try
             {
@@ -88,6 +90,23 @@ namespace Deck
                 Original=v.Attr & Mask;
             }
             catch { handle.Dispose(); throw; }
+        }
+        internal static void RemoveIfEmpty(string path,string expected)
+        {
+            if(!Directory.Exists(path)||(File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0)return;
+            using(var check=new Folder(path,false))if(check.Id!=expected||Directory.EnumerateFileSystemEntries(path).Any())return;
+            using(var folder=new Folder(path,false,true))
+            {
+                if(folder.Id!=expected||!Store.Same(folder.CurrentPath,path))return;
+                byte remove=1;
+                // FileDispositionInfo refuses non-empty directories even if another process
+                // saved something between enumeration and this call.
+                if(!SetFileInformationByHandle(folder.handle,4,ref remove,1))
+                {
+                    int error=Marshal.GetLastWin32Error();
+                    if(error!=145)throw new Win32Exception(error);
+                }
+            }
         }
         internal void SetBits(uint bits)
         {
@@ -191,7 +210,8 @@ namespace Deck
                 try
                 {
                     string path=Child(root,name);
-                    if(Same(path,Home)||Home.StartsWith(path+"\\",StringComparison.OrdinalIgnoreCase)) continue;
+                    if(Same(path,Home)||Home.StartsWith(path+"\\",StringComparison.OrdinalIgnoreCase)||
+                       Same(path,Data)||(!demo&&Same(path,Demo))) continue;
                     int i=list.Count;
                     using(var f=new Folder(path,false))
                     {
