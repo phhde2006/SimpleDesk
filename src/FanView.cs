@@ -9,7 +9,7 @@ using System.Windows.Threading;
 
 namespace Deck
 {
-    internal sealed class FanView : Canvas
+    internal sealed partial class FanView : Canvas
     {
         internal bool Folding {get{return prefs.Shape==FanShape.Folding;}}
         internal double W {get{return Folding?238:202;}}
@@ -67,16 +67,19 @@ namespace Deck
                 labels[i]=Sakura.Label(i);decor[i]=Sakura.Illustration(i);
                 var b=ui.ActionButton(new Border(),Store.Groups[k+1],delegate{if(IsOpen&&!dragging&&!turning&&!opening)select(k+1);},0,Brushes.Transparent,Brushes.Transparent);
                 b.ToolTip=null;b.Visibility=Visibility.Collapsed;
-                b.MouseEnter+=delegate{hot=k;InvalidateVisual();};
-                b.MouseLeave+=delegate{if(hot==k){hot=-1;InvalidateVisual();}};
-                b.GotKeyboardFocus+=delegate{hot=k;InvalidateVisual();};
-                b.LostKeyboardFocus+=delegate{if(hot==k)hot=-1;InvalidateVisual();};
+                b.RenderTransform=faceTransform[k]=new MatrixTransform();
+                b.RenderTransformOrigin=new Point();
+                b.MouseEnter+=delegate{FocusFace(k);};
+                b.MouseLeave+=delegate{if(hot==k)FocusFace(-1);};
+                b.GotKeyboardFocus+=delegate{if(!IsMouseOver)FocusFace(k);};
+                b.LostKeyboardFocus+=delegate{if(hot==k&&!b.IsMouseOver)FocusFace(-1);};
                 buttons[i]=b;Children.Add(b);
             }
             flower=new Image{Source=Sakura.MakeFlower(),Width=43,Height=43,Stretch=Stretch.Uniform,RenderTransformOrigin=new Point(.5,.5),Effect=Art.Shadow(4,1.3,.46,"44212D")};
             var tx=new TransformGroup();tx.Children.Add(roseZoom);tx.Children.Add(roseTurn);flower.RenderTransform=tx;
             center=ui.ActionButton(flower,"展开菜单",toggle,22,Brushes.Transparent,Brushes.Transparent);
             center.Width=center.Height=46;center.ToolTip=null;
+            Panel.SetZIndex(center,10);
             center.MouseEnter+=delegate{ZoomFlower(true);};center.MouseLeave+=delegate{ZoomFlower(false);};
             UI.Move(this,center,FlowerX-23,CY-23);
             PreviewMouseWheel+=Wheel;PreviewMouseLeftButtonDown+=Down;PreviewMouseMove+=MovePointer;
@@ -92,17 +95,18 @@ namespace Deck
             UI.Ease(roseZoom,ScaleTransform.ScaleXProperty,initialValue,roseZoom.ScaleX,140);
             UI.Ease(roseZoom,ScaleTransform.ScaleYProperty,initialValue,roseZoom.ScaleY,140);
         }
-        internal void Stop(){stopped=true;timer.Stop();}
+        internal void Stop(){stopped=true;timer.Stop();ResetFaces();}
         void Cadence()
         {
             if(stopped||!prefs.Animate||(!Large&&!turning)){timer.Stop();return;}
-            double delay=(turning||opening)?16:dragging?32:hot>=0?48:68;
+            double delay=(turning||opening||focusing)?16:dragging?32:hot>=0?48:68;
             if(timer.Interval.TotalMilliseconds!=delay)timer.Interval=TimeSpan.FromMilliseconds(delay);
             if(!timer.IsEnabled)timer.Start();
         }
         void Tick()
         {
             double now=watch.Elapsed.TotalMilliseconds;
+            if(focusing)AdvanceFaces(now);
             if(opening)
             {
                 double t=Bound((now-startTime)/span);
@@ -127,7 +131,7 @@ namespace Deck
         {
             if(dragging||tracking){dragging=tracking=false;if(IsMouseCaptured)ReleaseMouseCapture();}
             if(turning || !yes){spin=goal=Kind((int)Math.Round(spin));turning=false;}
-            IsOpen=yes;initial=progress;hot=-1;
+            IsOpen=yes;initial=progress;ResetFaces();if(!yes)dropUntil=0;
             AutomationProperties.SetName(center,yes?"收起菜单":"展开菜单");
             startTime=watch.Elapsed.TotalMilliseconds;
             span=(yes?556:386)*(.38+.62*Math.Abs((yes?1:0)-initial));
@@ -140,12 +144,17 @@ namespace Deck
         internal void Updated()
         {
             Width=W;Height=H;
+            for(int k=0;k<4;k++){
+                labels[k]=Sakura.Label(k);
+                AutomationProperties.SetName(buttons[k],Store.Groups[k+1]);
+            }
             UI.Move(this,center,FlowerX-23,CY-23);
             ShowFan(IsOpen,false);
         }
         internal void Rotate(int d)
         {
             if(!IsOpen||opening)return;
+            ResetFaces();
             hideList();fromAngle=spin;goal=d==0?Math.Round(spin):Math.Round(goal)+d;
             turning=prefs.Animate&&Math.Abs(goal-spin)>.001;
             if(!turning)spin=goal=Kind((int)goal);
@@ -172,7 +181,7 @@ namespace Deck
             if(!dragging && Math.Abs(delta)>6)
             {
                 if(!CaptureMouse())return;dragging=true;
-                hideList();Targets();
+                ResetFaces();hideList();Targets();
             }
             if(dragging){spin=fromAngle+delta/74;RefreshRose();InvalidateVisual();e.Handled=true;}
         }
@@ -197,7 +206,7 @@ namespace Deck
         {
             var b=buttons[k];
             return b.Visibility==Visibility.Visible && b.Clip!=null &&
-                b.Clip.FillContains(new Point(p.X-Canvas.GetLeft(b),p.Y-Canvas.GetTop(b)));
+                b.Clip.FillContains(b.RenderTransform.Inverse.Transform(new Point(p.X-Canvas.GetLeft(b),p.Y-Canvas.GetTop(b))));
         }
 #endif
         void Targets()
@@ -225,19 +234,24 @@ namespace Deck
                 d.PushOpacity(Bound(progress*4.2));
                 d.PushTransform(new ScaleTransform(growth,growth));
                 d.DrawDrawing(ribs);
-                d.Pop();d.Pop();d.PushClip(arc);
+                d.Pop();d.Pop();
             }
-            else d.PushClip(new RectangleGeometry(new Rect(-Hub,-CY,Hub,H)));
+            // Clip travelling leaves at the rim. At rest each leaf has room to grow beyond it.
+            bool travelling=opening||turning||dragging||progress<1;
+            if(travelling)d.PushClip(Folding?arc:(Geometry)new RectangleGeometry(new Rect(-Hub,-CY,Hub,H)));
+            for(int pass=0;pass<(travelling?1:3);pass++)
             for(int j=-1;j<4;j++)
             {
                 double slot=j+shift;if(slot<-.99999 || slot>=3.99999)continue;
                 int k=Kind(j-n);
+                if(!travelling && FaceLayer(k)!=pass)continue;
                 double phase=Bound((progress-(3-slot)*.052)/.844);
                 if(phase<=.001)continue;
                 double angle=Angle(slot)+(1-Ease(phase))*(84-slot*8);
                 double scale=1-.917*Math.Pow(1-phase,3)*Math.Cos(phase*3.45);
                 bool selected=k+1==Active;
                 d.PushOpacity(Bound(phase*3.9));
+                if(faceWeight[k]>0)d.PushTransform(new MatrixTransform(FaceMatrix(k,angle,new Point())));
                 d.PushTransform(new RotateTransform(angle));
                 d.PushTransform(new ScaleTransform(scale,scale));
                 d.DrawGeometry(null,shade,Plate);
@@ -258,9 +272,12 @@ namespace Deck
                 }
                 d.Pop();d.Pop();d.Pop();
                 d.DrawGeometry(null,selected?trace:outline,Plate);
-                d.Pop();d.Pop();d.Pop();
+                d.Pop();d.Pop();
+                if(faceWeight[k]>0)d.Pop();
+                d.Pop();
             }
-            d.Pop();d.Pop();
+            if(travelling)d.Pop();
+            d.Pop();
         }
     }
 }

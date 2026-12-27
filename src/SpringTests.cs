@@ -75,7 +75,7 @@ namespace Deck
             }
             using(var actual=new PinChanges(delegate(List<Pin> list){dock.Inject(list);}))
             {
-                Await(delegate{return actual.BandArmed && actual.Watches>=1;},"live Explorer change subscription, read only");
+                Await(delegate{return (actual.BandArmed || !Directory.Exists(Pins.Dir)) && (actual.Watches>=1 || !Directory.Exists(Pins.Dir));},"live Explorer change subscription, read only");
                 actual.Request();
                 Await(delegate{return dock.Items.Count==Pins.Read().Count && dock.Items.Any(x=>x.Explorer);},"worker reads real pin snapshot and refreshes on UI thread");
             }
@@ -126,22 +126,14 @@ namespace Deck
                 }
             Check(planet.IsFrozen && pw==256 && ph==256 && outer==0 && visible>pw*ph*.12 && visible<pw*ph*.5,"transparent PMOS ring and planet, no square icon backing");
             Check(bar.Items[0].Explorer && bar.Borderless,"Explorer first and unframed transparent bar");
-            if(Directory.Exists(Pins.Quick))
-            {
-                Check(bar.Items[1].IsFolder&&bar.Items[1].Image.PixelWidth==192&&bar.Items[1].Target==Pins.Quick,"04 stack artwork and shortcut folder second");
-                if(File.Exists(Path.Combine(Pins.Quick,"Project Memory OS.lnk")))
-                {
-                    var pmos=bar.Items[2];
-                    Check(pmos.IsPmos && pmos.Image!=null && pmos.StartInfo().FileName==Path.Combine(Pins.Quick,"Project Memory OS.lnk"),"PMOS third with original launcher");
-                    Check(object.ReferenceEquals(pmos.Image,planet),"PMOS always uses the embedded transparent artwork");
-                    Console.WriteLine("PMOS visible window available: "+(pmos.FindWindow()!=IntPtr.Zero));
-                }
-            }
+            Check(!bar.Items.Any(p=>p.IsFolder||p.Priority),"a clean profile has no personal spotlight entries");
             Check(raw.All(p=>bar.Items.Any(x=>x.Equivalent(p))),"all current desktop and store pins included");
             Check(bar.Items.Select((x,i)=>bar.Items.Take(i).All(other=>!x.Equivalent(other))).All(v=>v),"pin identity deduplication");
             Check(Pins.Compose(new List<Pin>(),Path.Combine(Store.Home,"not-there"),new string[0]).First().Explorer,"Explorer survives being unpinned");
-            Check(bar.Items.Select(p=>p.Name).SkipWhile(n=>n=="文件资源管理器"||n=="快捷方式"||n=="PMOS").SequenceEqual(
-                raw.Where(p=>!p.Explorer&&!bar.Items.Any(x=>x.IsPmos&&x.Equivalent(p))).Select(x=>x.Name).Distinct()),"current order preserved after the three special positions");
+            var expected=new List<Pin>();
+            foreach(var p in raw.Where(x=>!x.Explorer))
+                if(!expected.Any(other=>other.Equivalent(p)))expected.Add(p);
+            Check(expected.Count==bar.Items.Count-1 && expected.Select((p,i)=>p.Equivalent(bar.Items[i+1])).All(x=>x),"unpinned Explorer first and original distinct taskbar order");
             w.Fan.ShowFan(true,true);
             if(prefs.Animate){
                 Pump(190);Check(w.Fan.Progress>0&&w.Fan.Progress<1,"partial rotational open");
@@ -200,6 +192,46 @@ namespace Deck
             }
             w.SelectStyle(FanShape.Crescent);w.SelectDock(DockFinish.Clear);prefs.Shape=FanShape.Crescent;prefs.Finish=DockFinish.Clear;bar.Refresh(area,false);
             Check(w.Crescent && bar.Borderless,"manual return to B");
+            FanFocusChecks(w,bar,area,preview);
+            Check(bar.CaptionTransparent && !bar.Gliding,"no native tooltip or opaque nameplate, no idle animation");
+            var samples=bar.Items.ToList();
+            var testPins=Enumerable.Range(0,10).Select(i=>new Pin{Name=i==9?new string('长',95):"应用 "+i,Target="test"+i,Image=samples[0].Image}).ToList();
+            bar.Inject(testPins);
+            double leftBefore=bar.CenterOf(0),rightBefore=bar.CenterOf(9);
+            if(prefs.Animate){
+                bar.TestLens(4,16);
+                Check(bar.Gliding&&bar.FocusScale(4)>1&&bar.FocusScale(4)<1.5,"pointer starts smooth magnification");
+                bar.TestLens(4,460);
+                Check(bar.NamedTile==4&&bar.FocusScale(4)==1.5&&bar.FocusScale(3)>1.29&&bar.FocusScale(2)>1&&bar.FocusScale(1)==1,"cosine falloff from target to neighbors");
+                Check(bar.CenterOf(0)<leftBefore&&bar.CenterOf(9)>rightBefore&&bar.ExtraWidth>48&&!bar.Gliding,"row makes room in both directions and sleeps at rest");
+                bool good=true;
+                foreach(var treatment in new[]{DockFinish.Clear,DockFinish.Line,DockFinish.Frosted}){
+                    prefs.Finish=treatment;bar.Refresh(area,false);
+                    for(int m=0;m<=90;m++){bar.TestLens(m/10.0,17);good&=bar.TilesAligned();}
+                    bar.TestLens(9,420);good&=bar.NamedTile==9&&bar.TilesAligned();
+                    for(int m=90;m>=0;m--){bar.TestLens(m/10.0,18);good&=bar.TilesAligned();}
+                    bar.TestLens(0,450);good&=bar.NamedTile==0&&bar.TilesAligned();
+                    bar.TestLens(-1,460);good&=bar.NamedTile==-1 && !bar.Gliding && bar.ExtraWidth==0;
+                }
+                Check(good,"forward and reverse sweeps in all finishes keep proportional icons and correct end targets");
+                Check(Math.Abs(bar.CenterOf(0)-leftBefore)<.001 && Math.Abs(bar.CenterOf(9)-rightBefore)<.001,"exact return to resting centers");
+                bar.TestLens(4,410);bar.TestHop(4);Pump(350);
+                Check(bar.Jumping && bar.ExtraWidth==0 && bar.NamedTile<0,"click hands off from hover to crab without leftover label");
+                bar.Pose(1850);bar.TestLens(3,420);bar.YieldToBar(true);
+                Check(!bar.Gliding && bar.ExtraWidth==0 && bar.NamedTile<0,"revealing taskbar clears hover");
+                bar.YieldToBar(false);bar.TestLens(3,440);bar.Inject(testPins);
+                Check(bar.NamedTile<0&&bar.ExtraWidth==0&&!bar.Gliding,"live redraw cancels any pending zoom");
+            }
+            prefs.Motion=false;bar.TestLens(2,400);
+            Check(bar.NamedTile==2 && bar.FocusScale(2)==1 && !bar.Gliding,"reduced motion keeps transparent label without zoom");
+            bar.TestLens(-1,400);prefs.Motion=true;prefs.Finish=DockFinish.Clear;bar.Inject(samples);
+            if(preview && samples.Count>3){
+                int pointer=Math.Min(bar.VisibleCount-1,Math.Max(0,samples.FindIndex(p=>p.Name=="ChatGPT")));
+                bar.TestLens(pointer,500);Render("hover",area,w,bar,true,new Rect(388,734,760,128));
+                bar.TestLens(0,500);Render("hover-left",area,w,bar,true,new Rect(388,734,760,128));
+                bar.TestLens(samples.Count-1,500);Render("hover-right",area,w,bar,true,new Rect(388,734,760,128));
+                bar.TestLens(-1,500);
+            }
             if(prefs.Animate){
                 bool jumps=true;
                 for(int i=0;i<bar.Items.Count;i++)
@@ -217,7 +249,7 @@ namespace Deck
                     jumps&=y0-y1>25&&y2-y3>16&&Math.Abs(y2-y4)<.01&&!bar.Jumping;
                 }
                 Check(jumps,"crab makes two distinct jumps on each tile and comes home");
-                bar.TestHop(0);bar.Pose(210);bar.TestHop(1);bar.Pose(300);bar.TestHop(0);bar.Pose(1750);
+                bar.TestHop(0);bar.Pose(210);bar.TestHop(Math.Min(1,bar.VisibleCount-1));bar.Pose(300);bar.TestHop(0);bar.Pose(1750);
                 Check(!bar.Jumping,"rapid retarget releases animation");
             }
             prefs.Motion=false;bar.TestHop(0);
@@ -225,7 +257,8 @@ namespace Deck
             prefs.Motion=true;
             var many=Enumerable.Range(0,65).Select(i=>new Pin{Name="mock"+i,Target="mock"+i,Image=bar.Items[0].Image}).ToList();
             bar.Inject(many);Check(bar.PageCount>1 && bar.VisibleCount<65 && bar.Width<=area.Width,"many pins fit with paging");
-            bar.TestPage(1);Check(bar.VisibleCount>0,"paging preserves a populated bar");
+            bar.TestLens(6,460);Check(bar.TilesAligned(),"paged row leaves margin for the expanded tiles");
+            bar.TestPage(1);Check(bar.VisibleCount>0&&bar.NamedTile<0&&bar.ExtraWidth==0,"paging preserves a populated bar and clears focus");
             WatchChecks(bar);
             bar.Refresh(area,true);
         }

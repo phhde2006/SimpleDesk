@@ -15,7 +15,7 @@ namespace Deck
     internal sealed class Pin
     {
         internal string Name, Link, Target, AppId, Arguments, IconPath;
-        internal bool IsFolder, IsPmos, Manual;
+        internal bool IsFolder, IsPmos, Manual, Priority;
         internal BitmapSource Image;
         internal static readonly string Shell=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe");
         internal bool Explorer {get{return !IsFolder && (Store.Same(Path.GetFileName(Link),"File Explorer.lnk") || (Store.Same(Target,Shell) && String.IsNullOrWhiteSpace(Arguments)));}}
@@ -29,8 +29,8 @@ namespace Deck
         {
             if(IsFolder)
             {
-                if(!Directory.Exists(Target))throw new DirectoryNotFoundException("桌面的“快捷方式”文件夹不可用。");
-                return new ProcessStartInfo(Shell,"\""+Target+"\""){UseShellExecute=false};
+                if(!Directory.Exists(Target))throw new DirectoryNotFoundException("常用文件夹已不可用，请在“分组与入口”中重新选择。");
+                return new ProcessStartInfo(Shell,Personal.Quote(Target)){UseShellExecute=false};
             }
             if(Explorer && (Link==null || !File.Exists(Link)))return new ProcessStartInfo(Shell){UseShellExecute=false};
             if(AppId!=null) return new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe"),"\"shell:AppsFolder\\"+AppId+"\""){UseShellExecute=false};
@@ -210,8 +210,7 @@ namespace Deck
             }catch{}
             return pins;
         }
-        internal static readonly string Desktop=Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-        internal static readonly string Quick=Path.Combine(Desktop,"快捷方式");
+        internal static string Quick {get{return Personal.Load().Favorite;}}
         // Keep both pieces of artwork in the signed-off form even if Windows refreshes its icon cache.
         static readonly Lazy<BitmapSource> pages=new Lazy<BitmapSource>(()=>ReadArtwork("StackPages.png",192));
         static readonly Lazy<BitmapSource> planet=new Lazy<BitmapSource>(()=>ReadArtwork("PmosPlanet.png",256));
@@ -227,20 +226,18 @@ namespace Deck
         }
         internal static BitmapSource PagesIcon(){return pages.Value;}
         internal static BitmapSource PlanetIcon(){return planet.Value;}
-        internal static List<Pin> Compose(List<Pin> raw,string quick,IEnumerable<string> extras)
+        internal static List<Pin> Compose(List<Pin> raw,string quick,IEnumerable<string> extras,string priority=null)
         {
             var list=new List<Pin>();
             var explorer=raw.FirstOrDefault(x=>x.Explorer)??new Pin{Name="文件资源管理器",Target=Pin.Shell,Image=GetIcon(Pin.Shell)};
             list.Add(explorer);
             if(Directory.Exists(quick))
             {
-                list.Add(new Pin{Name="快捷方式",IsFolder=true,Target=quick,Image=PagesIcon()});
+                list.Add(new Pin{Name=LocalRecord.Title(quick),IsFolder=true,Target=quick,Image=PagesIcon()});
             }
-            foreach(string root in new[]{quick,Path.GetDirectoryName(quick)})
-            {
-                var pmos=Shortcut(Path.Combine(root,"Project Memory OS.lnk"));
-                if(pmos==null)continue;
-                list.Add(pmos);break;
+            var favorite=Shortcut(priority);
+            if(favorite!=null&&!list.Any(p=>p.Equivalent(favorite))){
+                favorite.Priority=true;list.Add(favorite);
             }
             foreach(var x in raw)
                 if(!list.Any(t=>t.Equivalent(x)))list.Add(x);
@@ -252,6 +249,9 @@ namespace Deck
             }
             return list;
         }
-        internal static List<Pin> Read(){return Compose(ReadTaskbar(),Quick,UserPins.List());}
+        internal static List<Pin> Read(){
+            var profile=Personal.Load();
+            return Compose(ReadTaskbar(),profile.Favorite,UserPins.List(),profile.Priority);
+        }
     }
 }

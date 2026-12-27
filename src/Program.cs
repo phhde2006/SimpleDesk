@@ -65,9 +65,12 @@ namespace Deck
         internal bool Demo=true; internal bool IsHidden {get{return Lease.Active;}}
         internal System.Collections.Generic.List<Entry> Entries;
         internal string Warning;
-        internal Session()
+        internal Session(bool samples=false)
         {
-            Store.Prepare();Store.Recover();if(Profile.HasDesktopSelection()){Entries=new System.Collections.Generic.List<Entry>();Demo=false;return;} Store.Seed();
+            Store.Prepare();Store.Recover();
+            Demo=Profile.Exists?Profile.HasDemo():samples;
+            if(!Demo){Entries=new System.Collections.Generic.List<Entry>();return;}
+            Store.Seed();
             var all=Store.Scan(true);
             Entries=Choices.Selected(true,all);
             if(Entries.Count==0)Entries=all;
@@ -92,7 +95,7 @@ namespace Deck
         }
         internal void Change(bool demo,System.Collections.Generic.List<Entry> next,bool hide)
         {
-            if(next.Count==0)throw new InvalidOperationException("请至少选一个文件夹。");
+            if(next.Count==0 && (demo||hide))throw new InvalidOperationException("请至少选一个文件夹。");
             if(hide && (LostGuard() || !CanHide))throw new IOException("恢复助手未启动，请重新打开叠放。");
             // Always restore the previous group before beginning a different one.
             Lease.Restore();
@@ -110,7 +113,8 @@ namespace Deck
         {
             if(args.Length>0 && args[0]=="--watch")return Guard.Watch(args);
             bool quit=args.Length==1 && args[0]=="--exit";bool recover=args.Length==1 && args[0]=="--restore";
-            if(args.Length>0 && !recover && !quit)return 2;
+            bool samples=args.Length==1 && args[0]=="--demo";
+            if(args.Length>0 && !recover && !quit && !samples)return 2;
             using(var instance=new Mutex(false,Guard.LockName))
             {
                 bool acquired;
@@ -128,7 +132,7 @@ namespace Deck
                     if(quit)return 0; if(recover){Store.Prepare();Store.Recover();Profile.Disarm();return 0;}
                     using(var quitEvent=new EventWaitHandle(false,EventResetMode.AutoReset,Guard.LockName+".quit")) using(var show=new EventWaitHandle(false,EventResetMode.AutoReset,Guard.LockName+".show"))
                     using(var restore=new EventWaitHandle(false,EventResetMode.AutoReset,Guard.LockName+".restore"))
-                    using(var session=new Session())
+                    using(var session=new Session(samples))
                     {
                         var app=new Application{ShutdownMode=ShutdownMode.OnMainWindowClose};
                         session.Begin();

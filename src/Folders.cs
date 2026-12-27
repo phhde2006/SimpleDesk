@@ -17,10 +17,14 @@ namespace Deck
     {
         internal string Name, Path, Id;
         internal int Group, Style;
+        internal bool IsFile,Linked;
         internal Entry Copy() { return (Entry)MemberwiseClone(); }
         internal bool Valid()
         {
-            try { using(var h = new Folder(Path, false)) return h.Id == Id; }
+            try {
+                if(IsFile)return Linked && File.Exists(Path);
+                using(var h = new Folder(Path, false)) return h.Id == Id;
+            }
             catch { return false; }
         }
     }
@@ -108,8 +112,9 @@ namespace Deck
         internal static readonly string Data=Path.Combine(Home,"本地数据");
         internal static readonly string Journal=Path.Combine(Data,"恢复记录.bin");
         internal static readonly string Key=MakeKey();
-        internal static readonly string[] Groups={"","收件箱","课程","项目","资料"};
-        internal static readonly string[] Names={"待分类","本周下载","截图","机器学习","计算机网络","金融学","计量经济学","英语六级","星图工作室","Waveform","参考文献","图例库"};
+        internal static readonly string[] Defaults={"","收件箱","课程","项目","资料"};
+        internal static readonly string[] Groups=(string[])Defaults.Clone();
+        internal static readonly string[] Names={"待分类","本周下载","截图","课堂讲义","阅读笔记","练习题","小组讨论","课程设计","星图工作室","Waveform","参考文献","图例库"};
         internal static int Category(int index){return index<3?1:index<8?2:index<10?3:4;}
         static string MakeKey()
         {
@@ -179,24 +184,24 @@ namespace Deck
             Local(root);
             var list=new List<Entry>();
             string[] ids=demo?File.ReadAllLines(Path.Combine(Data,"示例标识.txt")):new string[0];
-            var dirs=demo?Names:Directory.GetDirectories(root).Select(x=>Path.GetFileName(x)).OrderBy(n=>n,StringComparer.CurrentCultureIgnoreCase).ToArray();
+            var dirs=Directory.GetDirectories(root).Select(x=>Path.GetFileName(x)).OrderBy(n=>n,StringComparer.CurrentCultureIgnoreCase).ToArray();
             foreach(string name in dirs)
             {
                 try
                 {
                     string path=Child(root,name);
                     if(Same(path,Home)||Home.StartsWith(path+"\\",StringComparison.OrdinalIgnoreCase)) continue;
-                    int i=demo?Array.IndexOf(Names,name):list.Count;
+                    int i=list.Count;
                     using(var f=new Folder(path,false))
                     {
-                        if(demo && (i>=ids.Length || f.Id!=ids[i])) continue;
+                        if(demo){i=Array.IndexOf(ids,f.Id);if(i<0)continue;}
                         if(f.Original!=0) continue;
                         list.Add(new Entry{Name=name,Path=path,Id=f.Id,Group=demo?Category(i):1,Style=i%12});
                     }
                 }
                 catch(Win32Exception){} catch(IOException){} catch(UnauthorizedAccessException){}
             }
-            return list;
+            return demo?list.OrderBy(e=>e.Style).ToList():list;
         }
 
         // A journal contains only immediate child names and stable file identities.
@@ -257,7 +262,7 @@ namespace Deck
         internal void Apply(bool demo,List<Entry> entries)
         {
             if(journal || File.Exists(Store.Journal)) throw new IOException("请先还原上次的图标。");
-            if(entries.Count==0) throw new IOException("未选择可用的文件夹。");
+            if(entries.Count==0 || entries.Any(e=>e.Linked||e.IsFile)) throw new IOException("只能对已确认的桌面目录应用隐藏。");
             if(Store.SuperHidden) throw new IOException("当前系统会显示受保护的文件，暂时仅提供文件夹入口。");
             string root=Store.Root(demo);
             Store.Local(root);

@@ -90,7 +90,7 @@ namespace Deck
             bar.Refresh(area,true);
             Check(w.Scene.Children.Count==1 && !w.Expanded && w.Crescent && !w.Fan.Painting && w.Width<=55,"B starts with just one flower and a stopped animation timer");
             Check(app.Windows.Count==2,"only rail and application bar, no time overlay");
-            Check(bar.Items.Count>0 && bar.Items.All(p=>p.Image!=null),"all local taskbar pins resolved with icons ("+bar.Items.Count+")");
+            Check(bar.Items.Count>0 && bar.Items.All(p=>p.Image!=null || !String.IsNullOrEmpty(p.Name)),"local taskbar pins have icons or name fallbacks ("+bar.Items.Count+")");
             Check(bar.Items.All(p=>p.IsFolder?p.StartInfo().Arguments.Contains(p.Target):p.AppId!=null?p.StartInfo().Arguments.Contains(p.AppId):p.Link==null?p.Explorer:Store.Same(p.StartInfo().FileName,p.Link)),"preserve exact links and AppsFolder identities");
             Check(bar.Items.All(p=>p.AppId!=null||p.IsFolder||p.Explorer||File.Exists(p.Link)),"only existing shortcuts are presented");
             Check(!Win.Yield(true,1920,1080,600,1008,1079,1139,false),"keep dock above hidden taskbar");
@@ -101,6 +101,7 @@ namespace Deck
             bar.YieldToBar(false);Pump(230);Check(!bar.Yielding && bar.IsHitTestVisible && bar.Opacity==1,"dock returns after taskbar");
             if(preview)Render("home",area,w,bar,true);
             SpringChecks(w,bar,area,opt,preview);
+            CollectionChecks(w,bar,area,s,preview);
             if(preview)Render("crescent",area,w,bar,true);
             int[] sizes={0,3,5,2,2};
             for(int i=1;i<5;i++)
@@ -110,7 +111,7 @@ namespace Deck
             }
             w.SetGroup(2);
             if(preview)Render("courses",area,w,bar,true);
-            w.SetQuery("机器");Check(w.Filtered().Single().Name=="机器学习","Chinese filter");
+            w.SetQuery("讲义");Check(w.Filtered().Single().Name=="课堂讲义","Chinese filter");
             w.SetGroup(3); w.SetQuery("wAVe");Check(w.Filtered().Single().Name=="Waveform","case insensitive filter");
             w.SetQuery("no-hit");Check(w.Filtered().Count==0,"empty search");
             w.Collapse();Pump(460);Check(!w.Expanded && w.Scene.Children.Count==1 && w.Width<=55 && !w.Fan.Painting,"return to single idle flower");
@@ -257,11 +258,13 @@ namespace Deck
         [STAThread] internal static int Main(string[] args)
         {
             Console.OutputEncoding=new UTF8Encoding(false);
+            if(args.Length==1 && args[0]==Path.Combine(Store.Home,"收藏测试","研究 & 开发 01")){Console.WriteLine(args[0]);return 0;}
             try
             {
                 if(Directory.Exists(Store.Demo)||Directory.Exists(Store.Data))throw new IOException("Use a fresh test output directory.");
                 Art.SaveIcon(Path.Combine(Store.Home,"Stack.ico"));
-                using(var s=new Session()){CoreTests(s); Simulation(s); TestRestart(s); ViewTests(s,args.Contains("--preview"));}
+                using(var fresh=new Session())Check(!fresh.Demo && !fresh.Entries.Any() && !Profile.Load(fresh) && !Directory.Exists(Store.Demo),"fresh profile has empty groups and never seeds or hides desktop items");
+                using(var s=new Session(true)){CoreTests(s); Simulation(s); TestRestart(s); ViewTests(s,args.Contains("--preview"));}
                 Check(!File.Exists(Store.Journal)&&Store.Scan(true).Count==12,"clean application shutdown");
                 Console.WriteLine("TOTAL "+done+" passed");return 0;
             }catch(Exception e){Console.WriteLine(e);return 1;}

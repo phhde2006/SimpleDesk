@@ -19,7 +19,7 @@ namespace Deck
         readonly TextBlock summary,details;
         readonly Button demoTab,liveTab,apply;
         bool demo;
-        bool busy;
+        bool busy,loaded;
         internal Manager(Session s,UI theme)
         {
             ui=theme;session=s;demo=s.Demo;
@@ -64,7 +64,7 @@ namespace Deck
             if(busy)return;
             int n=options.Count(o=>o.Item2.IsChecked==true);
             summary.Text="已选 "+n+" / "+options.Count;
-            apply.IsEnabled=n>0;apply.Opacity=n>0?1:.45;
+            apply.IsEnabled=loaded&&(n>0||(!demo&&hide.IsChecked!=true&&session.Entries.Count>0));apply.Opacity=apply.IsEnabled?1:.45;
             details.Text=hide.IsChecked==true?
                 "仅给所选顶层目录临时添加“隐藏”和“系统”属性。资源管理器和部分同步、搜索工具可能忽略它们。退出时还原，文件位置不变。":
                 "只保留入口，资源管理器和开发工具可以正常找到这些目录。要保持桌面整洁，可在桌面右键的“查看”中关闭“显示桌面图标”。";
@@ -79,14 +79,14 @@ namespace Deck
                 var label=ui.Label(Store.Groups[i],12.7,chosen?ui.Accent:ui.Muted,chosen);
                 label.HorizontalAlignment=HorizontalAlignment.Center;
                 var choice=ui.ActionButton(label,e.Name+" · "+Store.Groups[i],delegate{e.Group=index;GroupOptions(bar,e);},8,chosen?ui.Fill:null,chosen?ui.Fill:null);
-                choice.Width=i==1?61:45;choice.Height=27;choice.ToolTip=null;
+                choice.Width=49;choice.Height=27;choice.ToolTip=Store.Groups[i];label.MaxWidth=46;
                 if(chosen)choice.Effect=Art.Shadow(4,1,.08);
                 bar.Children.Add(choice);
             }
         }
         void Refresh(bool sample)
         {
-            busy=true;demo=sample;options.Clear();rows.Children.Clear();scroller.ScrollToTop();
+            busy=true;loaded=false;demo=sample;options.Clear();rows.Children.Clear();scroller.ScrollToTop();
             ((TextBlock)demoTab.Content).Foreground=demo?ui.Accent:ui.Muted;
             ((TextBlock)liveTab.Content).Foreground=!demo?ui.Accent:ui.Muted;
             hide.IsChecked=hide.IsEnabled && (session.Demo==demo?session.Lease.Active:demo);
@@ -118,6 +118,7 @@ namespace Deck
                     rows.Children.Add(row);options.Add(Tuple.Create(e,selected));
                     selected.Checked+=delegate{State();};selected.Unchecked+=delegate{State();};
                 }
+                loaded=true;
                 if(options.Count==0){var t=ui.Label("没有可以收纳的普通文件夹",14,ui.Muted);t.Margin=new Thickness(18);rows.Children.Add(t);}
             }
             catch(Exception ex){Explain(ex.Message);}

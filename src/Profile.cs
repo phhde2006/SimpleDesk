@@ -29,6 +29,7 @@ namespace Deck
         internal static void Save(bool demo,List<Entry> entries,bool hidden)
         {
             if(demo){Write(hidden?"demo":"demo-links");return;}
+            if(entries.Count==0){Write("links");return;}
             Write((hidden?"hidden":"links")+"\n"+String.Join("\n",entries.Select(e=>e.Id)));
         }
         internal static void Disarm()
@@ -37,15 +38,18 @@ namespace Deck
             if(lines.Length>1 && lines[0]=="hidden"){lines[0]="links";Write(String.Join("\n",lines));}
             else if(lines.Length==1 && lines[0]=="demo") Write("demo-links");
         }
-        internal static bool HasDesktopSelection()
+        internal static bool Exists {get{return File.Exists(Pathname);}}
+        internal static bool HasDemo()
         {
-            try{var lines=Read();return lines.Length>1 && (lines[0]=="links"||lines[0]=="hidden");}
+            try{var lines=Read();return lines.Length==1 && (lines[0]=="demo"||lines[0]=="demo-links");}
             catch{return false;}
         }
         internal static bool Load(Session session)
         {
             var data=Read();
-            if(data.Length==0||data[0]=="demo"||data[0]=="demo-links")return data.Length==0||data[0]=="demo";
+            if(data.Length==0)return session.Demo;
+            if(data[0]=="demo"||data[0]=="demo-links")return data[0]=="demo";
+            if(data.Length==1 && data[0]=="links"){session.Demo=false;session.Entries.Clear();return false;}
             if(data.Length<2||!(data[0]=="hidden"||data[0]=="links"))throw new IOException("启动选择无效，未收纳桌面目录。");
             var ids=data.Skip(1).ToArray();
             var available=Store.Scan(false);

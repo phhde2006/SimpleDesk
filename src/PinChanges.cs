@@ -66,11 +66,12 @@ namespace Deck
         internal volatile bool BandArmed;
         internal int Watches {get{return observers.Count;}}
         int serial;
-        internal PinChanges(Action<List<Pin>> callback):this(callback,Pins.Read,Pins.Band,Pins.Dir,Pins.Quick){}
-        internal PinChanges(Action<List<Pin>> callback,Func<List<Pin>> source,string regPath,string links,string quick)
+        internal PinChanges(Action<List<Pin>> callback):this(callback,Pins.Read,Pins.Band,Pins.Dir,Personal.Load().Priority){}
+        internal PinChanges(Action<List<Pin>> callback,Func<List<Pin>> source,string regPath,string links,string priority)
         {
             dispatcher=Dispatcher.CurrentDispatcher;deliver=callback;reader=source;keyPath=regPath;
-            Observe(links,"*.lnk");Observe(quick,"Project Memory OS.lnk");
+            Observe(links,"*.lnk");
+            if(!String.IsNullOrEmpty(priority)&&!Store.Same(Path.GetDirectoryName(priority),links))Observe(Path.GetDirectoryName(priority),Path.GetFileName(priority));
             worker=new Thread(Run){IsBackground=true,Name="叠放 · 固定项通知"};
             worker.SetApartmentState(ApartmentState.STA);worker.Start();
         }

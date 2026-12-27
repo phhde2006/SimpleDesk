@@ -12,7 +12,7 @@ using System.Windows.Threading;
 
 namespace Deck
 {
-    internal sealed class DockLayer:FloatWindow
+    internal sealed partial class DockLayer:FloatWindow
     {
         readonly Preferences prefs;
         readonly UI ui=new UI();
@@ -31,7 +31,11 @@ namespace Deck
             internal FrameworkElement Image;
             internal Image Halo;
             internal Button Button;
-            internal double X;
+            internal double X,Weight,Aim;
+            internal readonly ScaleTransform Lens=new ScaleTransform();
+            internal readonly ScaleTransform Aspect=new ScaleTransform();
+            internal readonly TranslateTransform Slide=new TranslateTransform();
+            internal DrawingImage NameArt;
             internal readonly ScaleTransform Size=new ScaleTransform();
             internal readonly RotateTransform Turn=new RotateTransform();
         }
@@ -60,6 +64,7 @@ namespace Deck
         internal DockLayer(Preferences p,Action open,Action<string> error,Action onClose):base("叠放应用栏",false)
         {
             prefs=p;menu=open;warn=error;close=onClose;
+            InitLens();
             edgeTimer.Interval=TimeSpan.FromMilliseconds(82);
             edgeTimer.Tick+=delegate{
                 if(auto&&IsVisible){
@@ -70,9 +75,9 @@ namespace Deck
             };
             motion.Interval=TimeSpan.FromMilliseconds(16);
             motion.Tick+=delegate{Pose(time.Elapsed.TotalMilliseconds);};
-            IsVisibleChanged+=delegate{edgeTimer.IsEnabled=IsVisible&&auto&&!stopped;if(!IsVisible)StopHop(false);};
+            IsVisibleChanged+=delegate{edgeTimer.IsEnabled=IsVisible&&auto&&!stopped;if(!IsVisible){EndLens(true);StopHop(false);}};
             Closed+=delegate{
-                stopped=true;edgeTimer.Stop();motion.Stop();if(quickMenu!=null)quickMenu.Close();
+                stopped=true;EndLens(true);edgeTimer.Stop();motion.Stop();if(quickMenu!=null)quickMenu.Close();
                 if(changes!=null)changes.Dispose();
             };
             MouseRightButtonUp+=delegate(object sender,MouseButtonEventArgs e){if(!e.Handled){e.Handled=true;menu();}};
@@ -82,6 +87,10 @@ namespace Deck
         internal void StartWatching()
         {
             if(changes==null)changes=new PinChanges(Receive);
+        }
+        internal void PreferencesChanged()
+        {
+            if(changes!=null){changes.Dispose();changes=null;StartWatching();}
         }
         void Receive(List<Pin> pins)
         {
@@ -127,9 +136,10 @@ namespace Deck
         }
         void Draw()
         {
-            int n=Items.Count,first=Items.TakeWhile(x=>x.Explorer||x.IsFolder||x.IsPmos).Count();
+            EndLens(true);
+            int n=Items.Count,first=Items.TakeWhile(x=>x.Explorer||x.IsFolder||x.Priority).Count();
             scale=Math.Min(1.34,Math.Max(.8,Math.Min(work.Width/1536,work.Height/764)));
-            double room=work.Width/scale-102;
+            double room=work.Width/scale-152;
             int capacity=Math.Max(first+1,(int)((room-57)/45));
             pages=Math.Max(1,(int)Math.Ceiling(Math.Max(0,n-first)/(double)(capacity-first)));
             page=Math.Min(pages-1,page);
@@ -138,11 +148,14 @@ namespace Deck
             double unit=Math.Min(60,Math.Max(25,(room-arrow*2)/Math.Max(1,slice.Count)));
             double size=Math.Min(42,unit*.7),extra=first>0 && slice.Count>first?17:0;
             double w=unit*slice.Count+extra+26+arrow*2,h=65;
-            Width=Math.Ceiling((w+40)*scale);Height=Math.Ceiling(150*scale);
+            Width=Math.Min(Math.Floor(work.Width),Math.Ceiling((w+146)*scale));Height=Math.Ceiling(150*scale);
             Left=Math.Round(work.Left+(work.Width-Width)*.5);
             Top=Math.Round(work.Bottom-Height-Math.Max(7,scale*13));
             var area=new Canvas();Content=area;
-            var plane=new Canvas{Width=w,Height=h,RenderTransform=new ScaleTransform(scale,scale)};
+            plane=new Canvas{Width=w,Height=h,RenderTransform=new ScaleTransform(scale,scale)};
+            stride=unit;splitIndex=first;
+            plateZoom=new ScaleTransform();splitShift=new TranslateTransform();
+            backShift=new TranslateTransform();nextShift=new TranslateTransform();
             UI.Move(area,plane,(Width-w*scale)/2,Height-(h+9)*scale);
             if(prefs.Borderless)
             {
@@ -165,10 +178,14 @@ namespace Deck
                 border.BorderBrush=Art.Grad("68FFFCF0","46FFFCF0");
                 UI.Move(plane,border,0,0);
             }
+            var backplate=(FrameworkElement)plane.Children[0];
+            backplate.RenderTransformOrigin=new Point(.5,.5);backplate.RenderTransform=plateZoom;
             if(pages>1){
                 var back=ui.ActionButton(Art.Symbol(Art.Back,Brushes.White),"上一页",delegate{Flip(-1);});
                 var next=ui.ActionButton(Art.Symbol(Art.Back,Brushes.White),"下一页",delegate{Flip(1);});
-                next.RenderTransformOrigin=new Point(.5,.5);next.RenderTransform=new RotateTransform(180);
+                next.RenderTransformOrigin=new Point(.5,.5);
+                var arrowMotion=new TransformGroup();arrowMotion.Children.Add(new RotateTransform(180));arrowMotion.Children.Add(nextShift);
+                next.RenderTransform=arrowMotion;back.RenderTransform=backShift;
                 back.Width=next.Width=25;back.Height=next.Height=37;
                 UI.Move(plane,back,6,14);UI.Move(plane,next,w-31,14);
             }
@@ -177,7 +194,7 @@ namespace Deck
             foreach(var app in slice)
             {
                 if(tiles.Count==first&&extra>0){
-                    UI.Move(plane,new Border{Width=1,Height=27,Background=Art.B("85FFFCF6"),IsHitTestVisible=false},cursor+8,19);
+                    UI.Move(plane,new Border{Width=1,Height=27,Background=Art.B("85FFFCF6"),IsHitTestVisible=false,RenderTransform=splitShift},cursor+8,19);
                     cursor+=extra;
                 }
                 AddTile(plane,app,cursor+unit*.5,unit,size);cursor+=unit;
@@ -188,6 +205,8 @@ namespace Deck
             squash.CenterX=lean.CenterX=19.5;squash.CenterY=lean.CenterY=27;
             homeX=w-(Frosted?34:prefs.Borderless?25:28);homeY=prefs.Borderless?-18:-22.5;
             UI.Move(plane,crab,0,0);SetCrab(homeX,homeY,1,1,0);
+            titleArt=new Image{IsHitTestVisible=false,Stretch=Stretch.None,Visibility=Visibility.Collapsed,Effect=Art.Shadow(4.4,1.1,.94,"050F20")};
+            UI.Move(plane,titleArt,0,0);
         }
         void AddTile(Canvas plane,Pin pin,double cx,double unit,double size)
         {
@@ -204,18 +223,20 @@ namespace Deck
                 initial.HorizontalAlignment=HorizontalAlignment.Center;img=ui.Card(11,Art.B("645763"),initial);
             }
             img.Width=img.Height=extent;img.HorizontalAlignment=HorizontalAlignment.Center;img.VerticalAlignment=VerticalAlignment.Center;
-            img.RenderTransformOrigin=new Point(.5,.78);img.RenderTransform=tile.Size;
+            img.RenderTransformOrigin=new Point(.5,.78);
+            var artScale=new TransformGroup();artScale.Children.Add(tile.Aspect);artScale.Children.Add(tile.Size);
+            img.RenderTransform=artScale;
             img.Effect=Art.Shadow(4,1.5,.32,"06132B");tile.Image=img;
             var button=ui.ActionButton(img,pin.Name,delegate{Run(tile);},0,surface,surface);
             button.Width=unit;button.Height=65;
-            var title=ui.Label(pin.Name,14,Art.B("433B38"));
-            var tip=new ToolTip{Content=title,Background=Art.B("F9FFFAF2"),BorderBrush=Art.B("70FFEADD"),Padding=new Thickness(11,5,11,5),
-                Placement=System.Windows.Controls.Primitives.PlacementMode.Top,VerticalOffset=-8};
-            button.ToolTip=tip;ToolTipService.SetInitialShowDelay(button,350);ToolTipService.SetShowDuration(button,3400);
-            button.MouseEnter+=delegate{if(tile!=target)Zoom(tile,1.075);};
-            button.MouseLeave+=delegate{if(tile!=target)Zoom(tile,1);};
+            button.ToolTip=null;
+            button.RenderTransformOrigin=new Point(.5,.84);
+            var lens=new TransformGroup();lens.Children.Add(tile.Lens);lens.Children.Add(tile.Slide);
+            button.RenderTransform=lens;
+            button.GotKeyboardFocus+=delegate{if(!IsMouseOver&&Keyboard.FocusedElement==button)AimLens(tile.X);};
+            button.LostKeyboardFocus+=delegate{if(!IsMouseOver)EndLens(false);};
             if(pin.Manual)button.MouseRightButtonUp+=delegate(object o,MouseButtonEventArgs e){
-                e.Handled=true;quickMenu=new Menu(ui);
+                e.Handled=true;EndLens(false);quickMenu=new Menu(ui);
                 quickMenu.Add("从底栏移除",delegate{
                     try{UserPins.Change(pin.Link,true);Refresh(work,true);}
                     catch(Exception ex){warn(ex.Message);}
@@ -231,14 +252,6 @@ namespace Deck
             try{tile.Pin.Activate(fresh);}
             catch(Exception ex){StopHop(true);warn(tile.Pin.Name+" 打开失败。\n"+ex.Message);}
         }
-        void Zoom(Tile tile,double value)
-        {
-            double start=tile.Size.ScaleX;
-            tile.Size.ScaleX=tile.Size.ScaleY=value;
-            if(!prefs.Animate)return;
-            UI.Ease(tile.Size,ScaleTransform.ScaleXProperty,start,value,146);
-            UI.Ease(tile.Size,ScaleTransform.ScaleYProperty,start,value,146);
-        }
         void SetCrab(double px,double py,double sx,double sy,double angle)
         {
             x=px;y=py;
@@ -247,18 +260,14 @@ namespace Deck
         void Release(Tile tile)
         {
             tile.Halo.Opacity=0;tile.Size.ScaleX=tile.Size.ScaleY=1;
-            ToolTipService.SetIsEnabled(tile.Button,true);
         }
         void BeginHop(Tile tile)
         {
+            EndLens(false);
             if(!prefs.Animate||yielding)return;
             x0=x;y0=y;
             if(target!=null)Release(target);
-            foreach(var t in tiles){
-                ToolTipService.SetIsEnabled(t.Button,false);
-                ((ToolTip)t.Button.ToolTip).IsOpen=false;
-            }
-            target=tile;tile.Size.BeginAnimation(ScaleTransform.ScaleXProperty,null);tile.Size.BeginAnimation(ScaleTransform.ScaleYProperty,null);
+            target=tile;
             travel=230+145*FanView.Bound(Math.Abs(x0-tile.X)/480);
             if(IsVisible)Topmost=true;
             time.Restart();Pose(0);motion.Start();
@@ -300,7 +309,6 @@ namespace Deck
             if(target==null)return;
             motion.Stop();time.Stop();
             Release(target);target=null;
-            foreach(var tile in tiles)ToolTipService.SetIsEnabled(tile.Button,true);
             SetCrab(homeX,homeY,1,1,0);
             if(IsVisible && !stopped){
                 Topmost=false;Win.PassWhileAnimating(this,false);
@@ -311,7 +319,7 @@ namespace Deck
         internal void YieldToBar(bool value)
         {
             if(value==yielding)return;yielding=value;
-            if(value)StopHop(true);
+            if(value){EndLens(true);StopHop(true);}
             var from=Opacity;BeginAnimation(OpacityProperty,null);
             IsHitTestVisible=!value;Opacity=value?0:1;
             if(prefs.Animate)BeginAnimation(OpacityProperty,new DoubleAnimation(from,Opacity,TimeSpan.FromMilliseconds(value?90:150)){FillBehavior=FillBehavior.Stop});

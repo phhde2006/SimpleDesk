@@ -139,7 +139,17 @@ namespace Deck
                 d.DrawGeometry(null,Art.Stroke(ink,1.87),Path(glyph[k]));d.Pop();d.Pop();
                 var type=new Typeface(new FontFamily("SimSun, Microsoft YaHei UI"),FontStyles.Normal,FontWeights.Bold,FontStretches.Normal);
                 var label=new FormattedText(Store.Groups[k+1],CultureInfo.GetCultureInfo("zh-CN"),FlowDirection.LeftToRight,type,16.4,ink,1.25);
-                d.DrawGeometry(ink,Art.Stroke(ink,.2),label.BuildGeometry(new Point(-label.Width/2,11-label.Height/2)));
+                if(label.Width>61)label.SetFontSize(Math.Max(11.95,16.4*60/label.Width));
+                if(label.Width>61){
+                    label.SetFontSize(12.4);
+                    var name=Store.Groups[k+1];
+                    bool ideographs=true;
+                    foreach(char c in name)if(c<0x3400||c>0x9fff)ideographs=false;
+                    label.MaxTextWidth=ideographs&&name.Length<=6?39:61;label.MaxLineCount=2;label.LineHeight=13.2;
+                    label.Trimming=TextTrimming.CharacterEllipsis;label.TextAlignment=TextAlignment.Center;
+                    d.DrawGeometry(ink,Art.Stroke(ink,.17),label.BuildGeometry(new Point(-label.MaxTextWidth/2,10-label.Height/2)));
+                }
+                else d.DrawGeometry(ink,Art.Stroke(ink,.2),label.BuildGeometry(new Point(-label.Width/2,11-label.Height/2)));
             }
             g.Freeze();return g;
         }

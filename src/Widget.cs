@@ -15,7 +15,7 @@ using Forms=System.Windows.Forms;
 
 namespace Deck
 {
-    internal sealed class Widget:FloatWindow
+    internal sealed partial class Widget:FloatWindow
     {
         readonly Session session;
         readonly UI ui=new UI();
@@ -49,8 +49,11 @@ namespace Deck
         {
             live=realWindow;session=model;
             if(live)prefs.Load();
+            personal.ApplyNames();
+            if(library.Locked || personal.Locked)session.Warning="部分本地记录无法读取。已保留原件，请检查 Windows 账户和安装位置。";
             Content=scene;screen=SystemParameters.WorkArea;
             Fan=new FanView(prefs,ToggleWheel,delegate(int k){if(k==group)HideList();else SetGroup(k);},HideList,Fit);
+            Fan.Connect(GroupMenu,AddReferences);
             scene.Children.Add(Fan);
             if(!model.Entries.Any(e=>e.Group==3))previous=model.Entries.Count==0?1:model.Entries[0].Group;
             Redraw(false);
@@ -64,7 +67,7 @@ namespace Deck
                 if(session.Warning!=null)tray.ShowBalloonTip(5000,"叠放桌面",session.Warning,Forms.ToolTipIcon.Info);
                 CheckDesktop();
             };
-            Deactivated+=delegate{if(!dialog&&!MenuOpen&&Expanded)Collapse();};
+            Deactivated+=delegate{if(!dialog&&!MenuOpen&&Expanded&&!Fan.ReceivingDrop)Collapse();};
             PreviewKeyDown+=Keys;
             MouseRightButtonUp+=delegate(object sender,MouseButtonEventArgs e){if(!e.Handled){e.Handled=true;MainMenu();}};
             Closing+=delegate(object o,System.ComponentModel.CancelEventArgs e)
@@ -121,7 +124,7 @@ namespace Deck
                 Redraw(false);
                 tray.ShowBalloonTip(3500,"叠放","恢复助手已停止，图标已还原。重新打开程序可继续收纳。",Forms.ToolTipIcon.Info);
             }
-            if(dialog||MenuOpen)return;
+            if(dialog||MenuOpen||Fan.ReceivingDrop)return;
             IntPtr current=Win.GetForegroundWindow();
             if(current==IntPtr.Zero)return;
             if(current==Win.Handle(this)||current==Win.Handle(Dock)){foreground=IntPtr.Zero;desktopSettling=0;return;}
@@ -196,25 +199,28 @@ namespace Deck
         }
         void BuildPanel(bool animate)
         {
-            double w=Math.Min(356,Math.Max(215,screen.Width-292)),h=Math.Min(screen.Height-76,Math.Min(508,Math.Max(284,151+session.Entries.Count(x=>x.Group==group)*43)));
+            double w=Math.Min(356,Math.Max(215,screen.Width-292)),h=Math.Min(screen.Height-76,Math.Min(508,Math.Max(284,151+AllItems().Count(x=>x.Group==group)*43)));
             panel=Finish.Edge(w,h,21,Finish.Back(Rect.Empty,prefs.Material,true),ui.Night,16);
+            BindDropPanel(panel,group);
             var box=new Grid{Margin=new Thickness(14,12,14,9)};panel.Child=box;
             foreach(int row in new[]{35,51,-1,40})
                 box.RowDefinitions.Add(new RowDefinition{Height=row<0?new GridLength(1,GridUnitType.Star):new GridLength(row)});
             var heading=new DockPanel{Margin=new Thickness(6,0,3,0)};
             var dismiss=ui.Glyph(Art.Close,"收起列表",HideList,27);
             DockPanel.SetDock(dismiss,System.Windows.Controls.Dock.Right);heading.Children.Add(dismiss);
+            var plus=ui.Glyph("M12,4 V20 M4,12 H20","添加文件或文件夹",delegate{GroupMenu(group);},28);
+            DockPanel.SetDock(plus,System.Windows.Controls.Dock.Right);heading.Children.Add(plus);
             var mark=new Border{CornerRadius=new CornerRadius(5),Width=10,Height=10,Background=Sakura.Plates[group-1],Margin=new Thickness(0,1,9,0)};
-            heading.Children.Add(mark);heading.Children.Add(ui.Label(Store.Groups[group],19,ui.Ink,true));box.Children.Add(heading);
+            heading.Children.Add(mark);var groupTitle=ui.Label(Store.Groups[group],19,ui.Ink,true);groupTitle.ToolTip="单击修改分组名称";groupTitle.Cursor=Cursors.Hand;groupTitle.MouseLeftButtonUp+=delegate{Configure(group);};heading.Children.Add(groupTitle);box.Children.Add(heading);
             var query=new DockPanel{Margin=new Thickness(12,0,7,0)};
             var lens=Art.Symbol(Art.Search,ui.Muted,18);lens.Margin=new Thickness(0,0,8,0);query.Children.Add(lens);
             var clear=ui.Glyph(Art.Close,"清空搜索",delegate{search.Clear();search.Focus();},27);
             DockPanel.SetDock(clear,System.Windows.Controls.Dock.Right);query.Children.Add(clear);
             var overlay=new Grid();
-            var hint=ui.Label("搜索"+Store.Groups[group]+"文件夹",14,ui.Muted);hint.IsHitTestVisible=false;hint.Margin=new Thickness(2,0,0,0);overlay.Children.Add(hint);
+            var hint=ui.Label("搜索文件和文件夹",14,ui.Muted);hint.IsHitTestVisible=false;hint.Margin=new Thickness(2,0,0,0);overlay.Children.Add(hint);
             search=new TextBox{FontFamily=UI.Font,FontSize=15,Background=Brushes.Transparent,BorderThickness=new Thickness(0),CaretBrush=ui.Ink,
                 Foreground=ui.Ink,VerticalContentAlignment=VerticalAlignment.Center,Padding=new Thickness(0)};
-            System.Windows.Automation.AutomationProperties.SetName(search,"搜索文件夹");
+            System.Windows.Automation.AutomationProperties.SetName(search,"搜索文件和文件夹");
             overlay.Children.Add(search);query.Children.Add(overlay);clear.Visibility=Visibility.Hidden;
             var strip=ui.Card(12,Art.B(ui.Night?"20FFFFFF":"110F2643"),query);strip.Margin=new Thickness(3,10,3,6);
             Grid.SetRow(strip,1);box.Children.Add(strip);
@@ -241,24 +247,27 @@ namespace Deck
         internal List<Entry> Filtered()
         {
             string q=search==null?"":search.Text.Trim();
-            return session.Entries.Where(e=>e.Group==group&&(q.Length==0||e.Name.IndexOf(q,StringComparison.CurrentCultureIgnoreCase)>=0)).ToList();
+            return AllItems().Where(e=>e.Group==group&&(q.Length==0||e.Name.IndexOf(q,StringComparison.CurrentCultureIgnoreCase)>=0)).ToList();
         }
         internal void SetQuery(string q){search.Text=q;}
-        void Populate()
+        void Populate(int page=0)
         {
             var list=Filtered();var s=new StackPanel();
-            foreach(var entry in list)s.Children.Add(Row(entry));
+            const int portion=60;
+            if(page>0)s.Children.Add(ui.TextButton("上一页",delegate{Populate(page-1);}));
+            foreach(var entry in list.Skip(page*portion).Take(portion))s.Children.Add(Row(entry));
+            if(list.Count>(page+1)*portion)s.Children.Add(ui.TextButton("下一页",delegate{Populate(page+1);}));
             if(list.Count==0)
             {
                 s.Margin=new Thickness(0,8,0,0);
                 var empty=Art.FolderIcon(11,37);empty.Opacity=.6;s.Children.Add(empty);
-                var t=ui.Label(search.Text.Length==0?"还没有加入"+Store.Groups[group]+"的文件夹":"没有匹配的文件夹",15,ui.Muted);
+                var t=ui.Label(search.Text.Length==0?"拖入文件或文件夹，原件留在原处":"没有匹配的项目",15,ui.Muted);
                 t.HorizontalAlignment=HorizontalAlignment.Center;t.Margin=new Thickness(0,6,0,8);s.Children.Add(t);
-                var add=ui.TextButton(search.Text.Length==0?"管理文件夹":"清空搜索",delegate{if(search.Text.Length==0)Manage();else search.Clear();});
+                var add=ui.TextButton(search.Text.Length==0?"添加文件…":"清空搜索",delegate{if(search.Text.Length==0)PickItems(group,false);else search.Clear();});
                 add.HorizontalAlignment=HorizontalAlignment.Center;s.Children.Add(add);
             }
             scroll.Content=s;scroll.ScrollToTop();
-            count.Text=list.Count+" 个文件夹  ·  "+(session.Demo?"体验区":session.Lease.Active?"已收纳":"仅入口");
+            count.Text=list.Count+" 项  ·  "+(list.Count>portion?("第 "+(page+1)+" 页"):session.Demo?"体验区":session.Lease.Active?"含隐藏目录":"仅入口");
         }
         Button Row(Entry entry)
         {
@@ -270,9 +279,17 @@ namespace Deck
                 dc.DrawGeometry(null,Sakura.Stroke(ui.Night?"E8C4B6":"A06E65",1.7),Sakura.Path("M2,8V6Q2,4 4,4H11L14,7H25Q27,7 27,9V12 M2,8V21Q2,23 4,23H25Q27,23 27,21L28,12H6L4,21 M17,16H22"));
             }
             var image=new Image{Source=new DrawingImage(glyph),Width=25,Height=25,Margin=new Thickness(0,0,11,0)};
+            if(entry.IsFile)image.Source=FileGlyph(entry.Path);
             row.Children.Add(image);
             var icon=Art.Symbol(Art.Launch,ui.Muted,16);icon.Opacity=.42;DockPanel.SetDock(icon,System.Windows.Controls.Dock.Right);row.Children.Add(icon);
-            row.Children.Add(ui.Label(entry.Name,15.8,ui.Ink,true));
+            if(entry.Linked){
+                var lines=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
+                lines.Children.Add(ui.Label(entry.Name,14.6,ui.Ink,true));
+                var parent=Path.GetDirectoryName(entry.Path);
+                lines.Children.Add(ui.Label(String.IsNullOrEmpty(parent)?entry.Path:LocalRecord.Title(parent),11.7,ui.Muted));
+                row.Children.Add(lines);
+            }
+            else row.Children.Add(ui.Label(entry.Name,15.8,ui.Ink,true));
             var b=ui.ActionButton(row,entry.Name,delegate{Access(entry,0);},12);
             b.Height=42;b.Margin=new Thickness(0,.5,0,.5);
             b.ToolTip=entry.Path+"\n右键查看更多操作";
@@ -294,7 +311,9 @@ namespace Deck
         internal void MainMenu()
         {
             NewMenu();
-            menu.Add("管理文件夹…",Manage,true);
+            menu.Add("分组与入口…",delegate{Configure(0);},true);
+            menu.Add("添加文件到分组…",SelectDestination);
+            menu.Add("管理文件夹…",Manage);
             menu.Add(session.Demo?"打开体验区":"打开桌面目录",delegate{Safe(delegate{OpenFolder(Store.Root(session.Demo));Collapse();});});
             menu.Add(session.Lease.Active?"还原目录，保留入口":"重新收纳…",delegate{if(session.Lease.Active)Restore();else Manage();});
             menu.Line();
@@ -353,33 +372,40 @@ namespace Deck
         }
         void ItemMenu(Entry entry)
         {
-            NewMenu();menu.Add("打开文件夹",delegate{Access(entry,0);},true);
+            NewMenu();menu.Add(entry.IsFile?"打开文件":"打开文件夹",delegate{Access(entry,0);},true);
+            if(entry.IsFile)menu.Add("显示所在位置",delegate{Access(entry,3);});
             menu.Add("复制路径",delegate{Access(entry,1);});
-            if(File.Exists(AgPath))menu.Add("复制路径并启动 Antigravity",delegate{Access(entry,2);});
+            if(File.Exists(personal.Editor))
+                menu.Add(personal.CopyFirst?"复制路径并启动 "+personal.EditorName:"用 "+personal.EditorName+" 打开",delegate{Access(entry,2);});
+            menu.Add(personal.Editor==""?"设置打开程序…":"更换打开程序…",delegate{Configure(0);});
             menu.Line();
             for(int i=1;i<=4;i++)
             {
                 int g=i;
-                if(g!=entry.Group)menu.Add("归到“"+Store.Groups[i]+"”",delegate{entry.Group=g;Choices.Save(session.Demo,session.Entries);Redraw(false);});
+                if(g!=entry.Group)menu.Add("归到“"+Store.Groups[i]+"”",delegate{Safe(delegate{Regroup(entry,g);});});
+            }
+            if(entry.Linked){
+                menu.Line();menu.Add("移除入口，保留原件",delegate{Safe(delegate{library.Forget(entry);Redraw(false);});});
             }
             menu.Show();
         }
-        internal static readonly string AgPath=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","antigravity","Antigravity.exe");
         internal static void OpenFolder(string path)
         {
-            Process.Start(new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe"),"\""+path+"\""){UseShellExecute=false});
+            Process.Start(new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe"),Personal.Quote(path)){UseShellExecute=false});
         }
         void Access(Entry e,int op)
         {
             Safe(delegate{
-                if(!e.Valid())throw new IOException("原文件夹已变更，未打开同名替代项。请重新选择。");
-                if(op==0)OpenFolder(e.Path);
-                else
-                {
-                    Clipboard.SetText(e.Path);
-                    if(op==2)Process.Start(new ProcessStartInfo(AgPath){UseShellExecute=false,WorkingDirectory=Path.GetDirectoryName(AgPath)});
-                    else{count.Text="路径已复制";return;}
+                if(op==1){Clipboard.SetText(e.Path);count.Text="路径已复制";return;}
+                if(!e.Valid())throw new IOException("原件已移动、被替换或不可访问。请核对路径后重新添加。");
+                if(op==2){
+                    var start=personal.Launch(e);
+                    if(personal.CopyFirst)Clipboard.SetText(e.Path);
+                    using(Process.Start(start)){}
                 }
+                else if(op==3){using(Process.Start(new ProcessStartInfo(Pin.Shell,"/select,"+Personal.Quote(e.Path)){UseShellExecute=false})){}}
+                else if(e.IsFile){using(Process.Start(FileLaunch(e))){}}
+                else OpenFolder(e.Path);
                 Collapse();
             });
         }

@@ -31,7 +31,7 @@ function Get-DeckProcesses{
     Get-Process -Name '叠放' -ErrorAction SilentlyContinue | Where-Object {$_.Path -eq $exe}
 }
 function Start-DeckTest{
-    $script:main=Start-Process -FilePath $exe -PassThru -WindowStyle Hidden
+    $script:main=Start-Process -FilePath $exe -ArgumentList '--demo' -PassThru -WindowStyle Hidden
     Wait-DeckState { (Get-DeckHiddenCount) -eq 12 }
     Wait-DeckState { @(Get-DeckProcesses).Count -eq 2 }
 }
@@ -58,19 +58,40 @@ Add-Type -AssemblyName UIAutomationTypes,UIAutomationClient,WindowsBase
 "Sandbox $root"
 "SHA256 "+(Get-FileHash -LiteralPath $exe).Hash
 try{
+    $script:main=Start-Process -FilePath $exe -PassThru -WindowStyle Hidden
+    Wait-DeckState { @(Get-DeckProcesses).Count -eq 2 -and $null -ne (Get-DeckWindow) }
+    Assert-DeckCheck (!(Test-Path -LiteralPath $demo) -and !(Test-Path -LiteralPath $journal)) 'new user starts with empty groups and no hidden items'
+    Start-Process -FilePath $exe -ArgumentList '--exit' -Wait -WindowStyle Hidden
+    Wait-DeckState { @(Get-DeckProcesses).Count -eq 0 }
     Start-DeckTest
-    Assert-DeckCheck ((Test-Path -LiteralPath $journal) -and (Get-DeckHiddenCount) -eq 12) 'release starts in demo with recovery record'
-    Wait-DeckState { $null -ne (Get-DeckWindow) }
+    Assert-DeckCheck ((Test-Path -LiteralPath $journal) -and (Get-DeckHiddenCount) -eq 12) 'explicit demo starts with recovery record'
+    Wait-DeckState {
+        $deckWindow=Get-DeckWindow
+        $null -ne $deckWindow -and $deckWindow.Current.BoundingRectangle.Width -gt 10 -and $deckWindow.Current.BoundingRectangle.Width -lt 180
+    }
+    # Wait for the main window and its click targets to finish layout. A second
+    # window taking focus closes the fan as part of normal desktop behavior.
+    Wait-DeckState {
+        $deckWindow=Get-DeckWindow
+        $all=$deckWindow.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition)
+        ($all | Where-Object {$_.Current.Name -eq '展开菜单' -and !$_.Current.IsOffscreen} | Measure-Object).Count -gt 0
+    }
     $outer=(Get-DeckWindow).Current.BoundingRectangle
     Invoke-DeckButton '展开菜单'
-    Start-Sleep -Milliseconds 350
+    Wait-DeckState {
+        $deckWindow=Get-DeckWindow
+        $all=$deckWindow.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition)
+        ($all | Where-Object {$_.Current.Name -eq '课程' -and !$_.Current.IsOffscreen} | Measure-Object).Count -eq 1
+    }
     $fan=(Get-DeckWindow).Current.BoundingRectangle
+    "Menu widths $($outer.Width) -> $($fan.Width)"
     Assert-DeckCheck ($fan.Width -gt $outer.Width -and $outer.Width -lt 180) 'idle flower opens into a fan'
     Invoke-DeckButton '课程'
     $inner=(Get-DeckWindow).Current.BoundingRectangle
-    Assert-DeckCheck ($inner.Width -gt $outer.Width) 'expand through native automation peer'
+    "List width $($inner.Width)"
+    Assert-DeckCheck ($inner.Width -gt $fan.Width) 'expand through native automation peer'
     Invoke-DeckButton '收起菜单'
-    Start-Sleep -Milliseconds 210
+    Wait-DeckState { (Get-DeckWindow).Current.BoundingRectangle -eq $outer }
     Assert-DeckCheck ((Get-DeckWindow).Current.BoundingRectangle -eq $outer) 'collapse to original placement'
     Start-Process -FilePath $exe -Wait -WindowStyle Hidden
     Start-Sleep -Milliseconds 640
