@@ -1,0 +1,257 @@
+﻿using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Microsoft.Win32;
+
+namespace Deck
+{
+    internal sealed class Pin
+    {
+        internal string Name, Link, Target, AppId, Arguments, IconPath;
+        internal bool IsFolder, IsPmos, Manual;
+        internal BitmapSource Image;
+        internal static readonly string Shell=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe");
+        internal bool Explorer {get{return !IsFolder && (Store.Same(Path.GetFileName(Link),"File Explorer.lnk") || (Store.Same(Target,Shell) && String.IsNullOrWhiteSpace(Arguments)));}}
+        internal bool Equivalent(Pin p)
+        {
+            if(IsPmos && p.IsPmos || IsFolder && p.IsFolder || Explorer && p.Explorer)return true;
+            if(AppId!=null||p.AppId!=null)return Store.Same(AppId,p.AppId);
+            return (Link!=null && Store.Same(Link,p.Link)) || (!String.IsNullOrEmpty(Target) && Store.Same(Target,p.Target) && String.Equals(Arguments??"",p.Arguments??"",StringComparison.Ordinal));
+        }
+        internal ProcessStartInfo StartInfo()
+        {
+            if(IsFolder)
+            {
+                if(!Directory.Exists(Target))throw new DirectoryNotFoundException("桌面的“快捷方式”文件夹不可用。");
+                return new ProcessStartInfo(Shell,"\""+Target+"\""){UseShellExecute=false};
+            }
+            if(Explorer && (Link==null || !File.Exists(Link)))return new ProcessStartInfo(Shell){UseShellExecute=false};
+            if(AppId!=null) return new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe"),"\"shell:AppsFolder\\"+AppId+"\""){UseShellExecute=false};
+            if(!File.Exists(Link))throw new FileNotFoundException("固定项已失效。请右击并刷新应用栏。");
+            // ShellExecute the original link to preserve profile, flags and working directory.
+            return new ProcessStartInfo(Link){UseShellExecute=true};
+        }
+        internal IntPtr FindWindow()
+        {
+            if(IsFolder || (!IsPmos && AppId==null && !Explorer && (String.IsNullOrWhiteSpace(Target)||Store.Same(Target,Shell)||!Target.EndsWith(".exe",StringComparison.OrdinalIgnoreCase))))return IntPtr.Zero;
+            IntPtr result=IntPtr.Zero;
+            Win.EnumWindows(delegate(IntPtr h,IntPtr l){
+                try
+                {
+                    if(!Win.UserWindow(h))return true;
+                    if(IsPmos){if(!Win.PmosWindow(h))return true;}
+                    else if(Explorer){if(Win.Class(h)!="CabinetWClass")return true;}
+                    else
+                    {
+                        uint pid; Win.GetWindowThreadProcessId(h,out pid);
+                        if(AppId!=null)
+                        {
+                            if(!Store.Same(Win.ApplicationId(pid),AppId))return true;
+                        }
+                        else if(String.IsNullOrEmpty(Target)||!Store.Same(Win.FileName(pid),Target) ||
+                            new[]{"wscript.exe","cscript.exe","cmd.exe","python.exe","pythonw.exe","powershell.exe","pwsh.exe","rundll32.exe"}.Contains(Path.GetFileName(Target),StringComparer.OrdinalIgnoreCase))return true;
+                    }
+                    result=h;return false;
+                } catch {return true;}
+            },IntPtr.Zero);
+            return result;
+        }
+        internal void Activate(bool newWindow)
+        {
+            IntPtr found=newWindow?IntPtr.Zero:FindWindow();
+            if(found!=IntPtr.Zero)
+            {
+                if(Win.IsIconic(found))Win.ShowWindowAsync(found,9);
+                Win.SetForegroundWindow(found);return;
+            }
+            using(var p=Process.Start(StartInfo())){}
+        }
+    }
+
+    internal static class Pins
+    {
+        [ComImport,InterfaceType(ComInterfaceType.InterfaceIsIUnknown),Guid("BCC18B79-BA16-442F-80C4-8A59C30C463B")]
+        interface ImageApi{[PreserveSig]int GetImage(System.Drawing.Size size,int flags,out IntPtr value);}
+        [DllImport("shell32.dll",CharSet=CharSet.Unicode)] static extern int SHCreateItemFromParsingName(string file,IntPtr bind,ref Guid type,[MarshalAs(UnmanagedType.Interface)]out ImageApi item);
+        [DllImport("shell32.dll")] static extern int SHGetNameFromIDList(IntPtr item,uint type,out IntPtr result);
+        [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr obj);
+        internal static readonly string Dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),@"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar");
+        internal static BitmapSource GetIcon(string path)
+        {
+            if(String.IsNullOrEmpty(path)||path.StartsWith(@"\\"))return null;
+            Guid id=typeof(ImageApi).GUID; ImageApi api=null;IntPtr bmp=IntPtr.Zero;
+            try
+            {
+                if(SHCreateItemFromParsingName(path,IntPtr.Zero,ref id,out api)<0 || api==null)return null;
+                if(api.GetImage(new System.Drawing.Size(96,96),5,out bmp)<0 || bmp==IntPtr.Zero)return null;
+                using(var raw=System.Drawing.Image.FromHbitmap(bmp))
+                {
+                    var data=raw.LockBits(new System.Drawing.Rectangle(0,0,raw.Width,raw.Height),System.Drawing.Imaging.ImageLockMode.ReadOnly,System.Drawing.Imaging.PixelFormat.Format32bppRgb);
+                    try
+                    {
+                        int stride=Math.Abs(data.Stride);
+                        var bytes=new byte[stride*raw.Height]; for(int y=0;y<raw.Height;y++) Marshal.Copy(IntPtr.Add(data.Scan0,y*data.Stride),bytes,y*stride,stride);
+                        var image=BitmapSource.Create(raw.Width,raw.Height,96,96,PixelFormats.Pbgra32,null,bytes,stride);
+                        image.Freeze();return image;
+                    }
+                    finally{raw.UnlockBits(data);}
+                }
+            }catch{return null;}
+            finally{if(bmp!=IntPtr.Zero)DeleteObject(bmp);if(api!=null)Marshal.ReleaseComObject(api);}
+        }
+        static string ShellName(IntPtr ptr,uint type)
+        {
+            IntPtr value;
+            if(SHGetNameFromIDList(ptr,type,out value)<0||value==IntPtr.Zero)return "";
+            try{return Marshal.PtrToStringUni(value);}finally{Marshal.FreeCoTaskMem(value);}
+        }
+        internal static Pin Shortcut(string link)
+        {
+            if(String.IsNullOrEmpty(link)||!Path.IsPathRooted(link)||link.StartsWith(@"\\")||!Store.Same(Path.GetExtension(link),".lnk")||!File.Exists(link))return null;
+            var pin=new Pin{Name=Path.GetFileNameWithoutExtension(link),Link=link};
+            object obj=null,shortcut=null;
+            try
+            {
+                obj=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+                shortcut=obj.GetType().InvokeMember("CreateShortcut",System.Reflection.BindingFlags.InvokeMethod,null,obj,new object[]{link});
+                Func<string,string> get=delegate(string s){return (string)shortcut.GetType().InvokeMember(s,System.Reflection.BindingFlags.GetProperty,null,shortcut,null);};
+                pin.Target=get("TargetPath");pin.Arguments=get("Arguments");
+                string loc=get("IconLocation")??"";
+                int cut=loc.LastIndexOf(',');
+                if(cut>0)loc=loc.Substring(0,cut);
+                pin.IconPath=Environment.ExpandEnvironmentVariables(loc.Trim(' ','"'));
+            }
+            catch{}finally{if(shortcut!=null)Marshal.ReleaseComObject(shortcut);if(obj!=null)Marshal.ReleaseComObject(obj);}
+            if(Store.Same(pin.Name,"Project Memory OS") || Store.Same(pin.Name,"PMOS") && Store.Same(Path.GetFileName(pin.IconPath),"pmos.ico"))
+            {
+                pin.Name="PMOS";pin.IsPmos=true;pin.Image=PlanetIcon();return pin;
+            }
+            if(pin.Explorer){pin.Name="文件资源管理器";pin.Target=Pin.Shell;}
+            if(pin.IconPath!=null && pin.IconPath.EndsWith(".ico",StringComparison.OrdinalIgnoreCase) && Path.IsPathRooted(pin.IconPath) && !pin.IconPath.StartsWith(@"\\"))
+                pin.Image=LoadIco(pin.IconPath);
+            if(Store.Same(Path.GetFileName(pin.Target),"msedge.exe"))pin.Image=GetIcon(pin.Target)??pin.Image;
+            if(pin.Image==null)pin.Image=GetIcon(pin.Target)??GetIcon(link);
+            return pin;
+        }
+        static BitmapSource LoadIco(string path)
+        {
+            try
+            {
+                using(var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete))
+                {
+                    if(stream.Length>8388608)return null;
+                    var ico=new IconBitmapDecoder(stream,BitmapCreateOptions.PreservePixelFormat,BitmapCacheOption.OnLoad);
+                    var bmp=ico.Frames.OrderByDescending(f=>f.PixelWidth).First();bmp.Freeze();return bmp;
+                }
+            }catch{return null;}
+        }
+        static void AddShortcut(List<Pin> pins,string link)
+        {
+            if(!Store.Same(Path.GetDirectoryName(link),Dir)||!Store.Same(Path.GetExtension(link),".lnk")||!File.Exists(link)||pins.Any(x=>Store.Same(x.Link,link)))return;
+            var p=Shortcut(link);if(p!=null)pins.Add(p);
+        }
+        internal const string Band=@"Software\Microsoft\Windows\CurrentVersion\Explorer\Taskband";
+        internal static List<Pin> ReadTaskbar()
+        {
+            var pins=new List<Pin>();
+            try
+            {
+                var data=Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Taskband","Favorites",null) as byte[];
+                if(data!=null && data.Length<1024*1024)
+                {
+                    for(int i=0;i+5<=data.Length && pins.Count<100;)
+                    {
+                        int n=BitConverter.ToInt32(data,i+1);
+                        if(data[i]!=0 || n<4 || n>data.Length-i-5)break;
+                        i+=5;
+                        int end=i+n,j=i;
+                        while(j+2<=end)
+                        {
+                            int length=BitConverter.ToUInt16(data,j);
+                            if(length==0)break;
+                            if(length<3||length>end-j){j=end;break;}
+                            j+=length;
+                        }
+                        if(j+2==end && BitConverter.ToUInt16(data,j)==0)
+                        {
+                            IntPtr ptr=Marshal.AllocCoTaskMem(n);
+                            try
+                            {
+                                Marshal.Copy(data,i,ptr,n);
+                                string link=ShellName(ptr,0x80058000);
+                                if(link.EndsWith(".lnk",StringComparison.OrdinalIgnoreCase))AddShortcut(pins,link);
+                                else
+                                {
+                                    string item=ShellName(ptr,0x80028000);
+                                    var appid=item.Substring(item.LastIndexOf('\\')+1);
+                                    if(appid.Contains("!") && appid.Length<260 && appid.All(ch=>Char.IsLetterOrDigit(ch)||"._!-".Contains(ch)))
+                                    {
+                                        string title=ShellName(ptr,0);
+                                        if(String.IsNullOrWhiteSpace(title))title=appid.Split('_')[0];
+                                        var image=GetIcon(@"shell:AppsFolder\"+appid);
+                                        pins.Add(new Pin{Name=title,AppId=appid,Image=image});
+                                    }
+                                }
+                            }catch{}finally{Marshal.FreeCoTaskMem(ptr);}
+                        }
+                        i=end;
+                    }
+                }
+            }catch{}
+            try{if(Directory.Exists(Dir))
+                foreach(string link in Directory.EnumerateFiles(Dir,"*.lnk"))try{AddShortcut(pins,link);}catch{}
+            }catch{}
+            return pins;
+        }
+        internal static readonly string Desktop=Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+        internal static readonly string Quick=Path.Combine(Desktop,"快捷方式");
+        // Keep both pieces of artwork in the signed-off form even if Windows refreshes its icon cache.
+        static readonly Lazy<BitmapSource> pages=new Lazy<BitmapSource>(()=>ReadArtwork("StackPages.png",192));
+        static readonly Lazy<BitmapSource> planet=new Lazy<BitmapSource>(()=>ReadArtwork("PmosPlanet.png",256));
+        static BitmapSource ReadArtwork(string file,int width)
+        {
+            using(var stream=typeof(Pins).Assembly.GetManifestResourceStream("Deck."+file))
+            {
+                if(stream==null)throw new InvalidDataException("缺少内嵌图标 "+file);
+                var p=new BitmapImage();
+                p.BeginInit();p.CacheOption=BitmapCacheOption.OnLoad;p.DecodePixelWidth=width;p.StreamSource=stream;p.EndInit();p.Freeze();
+                return p;
+            }
+        }
+        internal static BitmapSource PagesIcon(){return pages.Value;}
+        internal static BitmapSource PlanetIcon(){return planet.Value;}
+        internal static List<Pin> Compose(List<Pin> raw,string quick,IEnumerable<string> extras)
+        {
+            var list=new List<Pin>();
+            var explorer=raw.FirstOrDefault(x=>x.Explorer)??new Pin{Name="文件资源管理器",Target=Pin.Shell,Image=GetIcon(Pin.Shell)};
+            list.Add(explorer);
+            if(Directory.Exists(quick))
+            {
+                list.Add(new Pin{Name="快捷方式",IsFolder=true,Target=quick,Image=PagesIcon()});
+            }
+            foreach(string root in new[]{quick,Path.GetDirectoryName(quick)})
+            {
+                var pmos=Shortcut(Path.Combine(root,"Project Memory OS.lnk"));
+                if(pmos==null)continue;
+                list.Add(pmos);break;
+            }
+            foreach(var x in raw)
+                if(!list.Any(t=>t.Equivalent(x)))list.Add(x);
+            foreach(var path in extras)
+            {
+                var pin=Shortcut(path);
+                if(pin==null||list.Any(t=>t.Equivalent(pin)))continue;
+                pin.Manual=true;list.Add(pin);
+            }
+            return list;
+        }
+        internal static List<Pin> Read(){return Compose(ReadTaskbar(),Quick,UserPins.List());}
+    }
+}

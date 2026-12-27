@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2048" height="2048" viewBox="0 0 128 128"><title>快捷方式 · 叠页</title>
+<defs>
+<linearGradient id="paper" x1="0" y1="0" x2=".3" y2="1"><stop stop-color="#fffaf1"/><stop offset="1" stop-color="#e9e6dc"/></linearGradient>
+<linearGradient id="bend" x1="0" y1="1" x2=".93" y2=".14"><stop stop-color="#649c88"/><stop offset=".47" stop-color="#668ab5"/><stop offset="1" stop-color="#8b799d"/></linearGradient></defs>
+<rect x="12" y="18" width="81" height="87" rx="15" fill="#7798b9" transform="rotate(-12 53 61)"/>
+<rect x="20" y="17" width="83" height="88" rx="15" fill="#8eb09f" transform="rotate(-6 61 61)"/>
+<rect x="27" y="18" width="84" height="89" rx="15" fill="#dfbb83"/>
+<path fill="#c98886" d="M30 37Q30 23 44 23H62C69 23 70 32 80 32H107Q120 32 120 45V95Q120 109 106 109H44Q30 109 30 95Z"/>
+<path fill="url(#paper)" d="M30 52Q30 43 39 43H72C80 43 81 36 89 36H111Q120 36 120 45V98Q120 112 106 112H44Q30 112 30 98Z"/>
+<g fill="none" stroke-width="8" stroke-linejoin="round" stroke-linecap="round">
+<path stroke="url(#bend)" d="M56 91Q56 67 79 67H92"/>
+<path stroke="#bd807e" d="M80 54L93 67 80 80"/></g>
+</svg>

@@ -1,0 +1,162 @@
+﻿using System;
+using System.Diagnostics;
+using System.IO;
+using System.Reflection;
+using System.Threading;
+using System.Windows;
+using System.Windows.Threading;
+using System.Runtime.InteropServices;
+using System.Globalization;
+
+[assembly: AssemblyTitle("叠放")]
+[assembly: AssemblyProduct("叠放 · DieFang")]
+[assembly: AssemblyInformationalVersion("1.0.0")]
+[assembly: AssemblyDescription("Windows 桌面旋展目录与应用栏，保留项目原路径")]
+[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyFileVersion("1.0.0.0")]
+namespace Deck
+{
+    internal sealed class Guard
+    {
+        internal static string LockName {get{return @"Local\"+Store.Key;}}
+        internal static Process Start()
+        {
+            string nonce=Guid.NewGuid().ToString("N");
+            using(var ready=new EventWaitHandle(false,EventResetMode.ManualReset,LockName+nonce))
+            using(var parent=Process.GetCurrentProcess())
+            {
+                var pi=new ProcessStartInfo(Assembly.GetExecutingAssembly().Location,
+                    "--watch "+parent.Id+" "+parent.StartTime.ToFileTimeUtc()+" "+nonce){UseShellExecute=false,CreateNoWindow=true};
+                var guard=Process.Start(pi);
+                if(!ready.WaitOne(5000) || guard.HasExited)
+                {
+                    guard.Dispose();
+                    throw new IOException("恢复助手未能启动，本次未收纳图标。");
+                }
+                return guard;
+            }
+        }
+        internal static int Watch(string[] args)
+        {
+            try
+            {
+                if(args.Length!=4) return 2;
+                using(var p=Process.GetProcessById(Int32.Parse(args[1])))
+                {
+                    if(p.StartTime.ToFileTimeUtc()!=Int64.Parse(args[2]) || !Store.Same(p.MainModule.FileName,Assembly.GetExecutingAssembly().Location)) return 3;
+                    using(var ev=EventWaitHandle.OpenExisting(LockName+Guid.ParseExact(args[3],"N").ToString("N"))) ev.Set();
+                    p.WaitForExit();
+                }
+                using(var locked=new Mutex(false,LockName))
+                {
+                    try {if(!locked.WaitOne(3000)) return 0;}catch(AbandonedMutexException){}
+                    try { if(File.Exists(Store.Journal)) {Store.Prepare();Store.Recover();} }
+                    finally{locked.ReleaseMutex();}
+                }
+                return 0;
+            }catch{return 4;}
+        }
+    }
+
+    internal sealed class Session : IDisposable
+    {
+        internal readonly Lease Lease=new Lease();
+        Process guardian;
+        internal bool Demo=true; internal bool IsHidden {get{return Lease.Active;}}
+        internal System.Collections.Generic.List<Entry> Entries;
+        internal string Warning;
+        internal Session()
+        {
+            Store.Prepare();Store.Recover();if(Profile.HasDesktopSelection()){Entries=new System.Collections.Generic.List<Entry>();Demo=false;return;} Store.Seed();
+            var all=Store.Scan(true);
+            Entries=Choices.Selected(true,all);
+            if(Entries.Count==0)Entries=all;
+        }
+        internal void Begin()
+        {
+            try
+            {
+                bool hide=Profile.Load(this); guardian=Guard.Start();
+                CanHide=true;
+                if(hide)Lease.Apply(Demo,Entries);
+            }
+            catch(Exception ex){Warning=ex.Message;}
+        }
+        internal bool CanHide;
+        internal bool LostGuard()
+        {
+            if(!CanHide || guardian==null || !guardian.HasExited)return false;
+            CanHide=false;
+            Lease.Restore();
+            return true;
+        }
+        internal void Change(bool demo,System.Collections.Generic.List<Entry> next,bool hide)
+        {
+            if(next.Count==0)throw new InvalidOperationException("请至少选一个文件夹。");
+            if(hide && (LostGuard() || !CanHide))throw new IOException("恢复助手未启动，请重新打开叠放。");
+            // Always restore the previous group before beginning a different one.
+            Lease.Restore();
+            if(hide) Lease.Apply(demo,next);
+            Entries=next;Demo=demo;
+            Choices.Save(Demo,Entries);Profile.Save(Demo,Entries,hide);
+        }
+        public void Dispose(){Lease.Dispose(); if(guardian!=null){guardian.Dispose();guardian=null;}}
+    }
+
+    internal static class Program
+    {
+        [STAThread]
+        static int Main(string[] args)
+        {
+            if(args.Length>0 && args[0]=="--watch")return Guard.Watch(args);
+            bool quit=args.Length==1 && args[0]=="--exit";bool recover=args.Length==1 && args[0]=="--restore";
+            if(args.Length>0 && !recover && !quit)return 2;
+            using(var instance=new Mutex(false,Guard.LockName))
+            {
+                bool acquired;
+                try{ acquired=instance.WaitOne(0); } catch(AbandonedMutexException){acquired=true;}
+                if(!acquired)
+                {
+                    try
+                    {
+                        using(var e=EventWaitHandle.OpenExisting(Guard.LockName+(quit?".quit":recover?".restore":".show")))e.Set();
+                    }catch{}
+                    return 0;
+                }
+                try
+                {
+                    if(quit)return 0; if(recover){Store.Prepare();Store.Recover();Profile.Disarm();return 0;}
+                    using(var quitEvent=new EventWaitHandle(false,EventResetMode.AutoReset,Guard.LockName+".quit")) using(var show=new EventWaitHandle(false,EventResetMode.AutoReset,Guard.LockName+".show"))
+                    using(var restore=new EventWaitHandle(false,EventResetMode.AutoReset,Guard.LockName+".restore"))
+                    using(var session=new Session())
+                    {
+                        var app=new Application{ShutdownMode=ShutdownMode.OnMainWindowClose};
+                        session.Begin();
+
+                        var w=new Widget(session,true); app.MainWindow=w;
+                        var events=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(240)};
+                        events.Tick+=delegate {if(quitEvent.WaitOne(0)){w.Close();return;}if(show.WaitOne(0)) w.Summon(); if(restore.WaitOne(0))w.Restore();w.CheckDesktop();};
+                        events.Start();
+                        app.SessionEnding+=delegate {try{session.Dispose();}catch{}};
+                        app.DispatcherUnhandledException+=delegate(object sender,DispatcherUnhandledExceptionEventArgs e)
+                        {
+                            e.Handled=true;
+                            try{session.Dispose();}catch{}
+                            MessageBox.Show("叠放已停止本次收纳。\n"+e.Exception.Message,"叠放",MessageBoxButton.OK,MessageBoxImage.Warning);
+                            app.Shutdown(1);
+                        };
+                        int code=app.Run(w);
+                        events.Stop();
+                        return code;
+                    }
+                }
+                catch(Exception ex)
+                {
+                    MessageBox.Show(ex.Message+"\n\n请保留本地数据目录，再次启动可重试还原。","叠放",MessageBoxButton.OK,MessageBoxImage.Warning);
+                    return 1;
+                }
+                finally{instance.ReleaseMutex();}
+            }
+        }
+    }
+}

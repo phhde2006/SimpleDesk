@@ -1,0 +1,11 @@
+* text=auto
+*.cs text eol=lf
+*.ps1 text eol=crlf
+*.md text eol=lf
+*.manifest text eol=lf
+*.svg text eol=lf
+*.png binary
+*.gif binary
+*.webp binary
+*.ico binary
+notices/PMOS-LICENSE.txt text eol=crlf
