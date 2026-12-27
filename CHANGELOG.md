@@ -1,8 +1,15 @@
 # 更新日志
 
-## [v1.0.0](https://github.com/phhde2006/DieFang/releases/tag/v1.0.0) · 2026-12-27
+## [v1.0.1](https://github.com/phhde2006/SimpleDesk/releases/tag/v1.0.1) · 2026-12-27
 
-叠放的第一个公开版本，支持 Windows x64。
+- 项目更名为「简桌 · SimpleDesk」。程序名为 `简桌.exe`，沿用原安装目录和本地记录的读取方式。旧版本保留在发布历史中。
+- 底栏第二格默认接入桌面已有的快捷方式。支持搜索、分页、按原链接启动，重新打开即刷新。用户自己选的其他常用文件夹继续生效。
+- 增加手动检查和可关闭的每日更新提醒。只在 GitHub 正式版高于当前版本且有对应的 Windows x64 安装包时提示。由用户决定是否下载。
+- 更新首页动图、快捷方式面板示例、便携说明和[验证记录](docs/verification.md)。
+
+## [v1.0.0](https://github.com/phhde2006/SimpleDesk/releases/tag/v1.0.0) · 2026-12-27
+
+简桌的第一个公开版本，支持 Windows x64。
 
 ### 目录留在原位
 
@@ -28,4 +35,4 @@
 
 ### 验证与限制
 
-本次在 Windows 11 x64 环境完成 216 项功能检查和 10 项发行程序进程与恢复检查。查看[验证记录](docs/verification.md)。尚未覆盖所有 Windows 版本、混合缩放的多屏设备和每个应用的多窗口行为。可选隐藏会影响部分工具的枚举结果。
+本次在 Windows 11 x64 环境完成 216 项功能检查和 10 项发行程序进程与恢复检查。查看[首发验证记录](https://github.com/phhde2006/SimpleDesk/blob/v1.0.0/docs/verification.md)。尚未覆盖所有 Windows 版本、混合缩放的多屏设备和每个应用的多窗口行为。可选隐藏会影响部分工具的枚举结果。
