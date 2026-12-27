@@ -126,14 +126,14 @@ namespace Deck
                 }
             Check(planet.IsFrozen && pw==256 && ph==256 && outer==0 && visible>pw*ph*.12 && visible<pw*ph*.5,"transparent PMOS ring and planet, no square icon backing");
             Check(bar.Items[0].Explorer && bar.Borderless,"Explorer first and unframed transparent bar");
-            Check(!bar.Items.Any(p=>p.IsFolder||p.Priority),"a clean profile has no personal spotlight entries");
+            Check(bar.Items[1].DesktopGroup&&bar.Items[1].Name=="快捷方式"&&!bar.Items.Any(p=>p.Priority),"a clean profile opens existing desktop shortcuts in position two");
             Check(raw.All(p=>bar.Items.Any(x=>x.Equivalent(p))),"all current desktop and store pins included");
             Check(bar.Items.Select((x,i)=>bar.Items.Take(i).All(other=>!x.Equivalent(other))).All(v=>v),"pin identity deduplication");
             Check(Pins.Compose(new List<Pin>(),Path.Combine(Store.Home,"not-there"),new string[0]).First().Explorer,"Explorer survives being unpinned");
             var expected=new List<Pin>();
             foreach(var p in raw.Where(x=>!x.Explorer))
                 if(!expected.Any(other=>other.Equivalent(p)))expected.Add(p);
-            Check(expected.Count==bar.Items.Count-1 && expected.Select((p,i)=>p.Equivalent(bar.Items[i+1])).All(x=>x),"unpinned Explorer first and original distinct taskbar order");
+            Check(expected.Count==bar.Items.Count-2 && expected.Select((p,i)=>p.Equivalent(bar.Items[i+2])).All(x=>x),"unpinned Explorer first and original distinct taskbar order");
             w.Fan.ShowFan(true,true);
             if(prefs.Animate){
                 Pump(190);Check(w.Fan.Progress>0&&w.Fan.Progress<1,"partial rotational open");

@@ -8,12 +8,12 @@ using System.Windows.Threading;
 using System.Runtime.InteropServices;
 using System.Globalization;
 
-[assembly: AssemblyTitle("叠放")]
-[assembly: AssemblyProduct("叠放 · DieFang")]
-[assembly: AssemblyInformationalVersion("1.0.0")]
+[assembly: AssemblyTitle("简桌")]
+[assembly: AssemblyProduct("简桌 · SimpleDesk")]
+[assembly: AssemblyInformationalVersion("1.0.1")]
 [assembly: AssemblyDescription("Windows 桌面旋展目录与应用栏，保留项目原路径")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.0.1.0")]
+[assembly: AssemblyFileVersion("1.0.1.0")]
 namespace Deck
 {
     internal sealed class Guard
@@ -96,7 +96,7 @@ namespace Deck
         internal void Change(bool demo,System.Collections.Generic.List<Entry> next,bool hide)
         {
             if(next.Count==0 && (demo||hide))throw new InvalidOperationException("请至少选一个文件夹。");
-            if(hide && (LostGuard() || !CanHide))throw new IOException("恢复助手未启动，请重新打开叠放。");
+            if(hide && (LostGuard() || !CanHide))throw new IOException("恢复助手未启动，请重新打开简桌。");
             // Always restore the previous group before beginning a different one.
             Lease.Restore();
             if(hide) Lease.Apply(demo,next);
@@ -146,7 +146,7 @@ namespace Deck
                         {
                             e.Handled=true;
                             try{session.Dispose();}catch{}
-                            MessageBox.Show("叠放已停止本次收纳。\n"+e.Exception.Message,"叠放",MessageBoxButton.OK,MessageBoxImage.Warning);
+                            MessageBox.Show("简桌已停止本次收纳。\n"+e.Exception.Message,"简桌",MessageBoxButton.OK,MessageBoxImage.Warning);
                             app.Shutdown(1);
                         };
                         int code=app.Run(w);
@@ -156,7 +156,7 @@ namespace Deck
                 }
                 catch(Exception ex)
                 {
-                    MessageBox.Show(ex.Message+"\n\n请保留本地数据目录，再次启动可重试还原。","叠放",MessageBoxButton.OK,MessageBoxImage.Warning);
+                    MessageBox.Show(ex.Message+"\n\n请保留本地数据目录，再次启动可重试还原。","简桌",MessageBoxButton.OK,MessageBoxImage.Warning);
                     return 1;
                 }
                 finally{instance.ReleaseMutex();}

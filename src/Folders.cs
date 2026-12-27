@@ -116,6 +116,7 @@ namespace Deck
         internal static readonly string[] Groups=(string[])Defaults.Clone();
         internal static readonly string[] Names={"待分类","本周下载","截图","课堂讲义","阅读笔记","练习题","小组讨论","课程设计","星图工作室","Waveform","参考文献","图例库"};
         internal static int Category(int index){return index<3?1:index<8?2:index<10?3:4;}
+        // Persisted v1 storage and single-instance protocol. Keep this identifier across product renames.
         static string MakeKey()
         {
             using(var sha=SHA256.Create()) return "DieFang."+BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(Home.ToUpperInvariant()))).Replace("-","").Substring(0,24);
@@ -169,9 +170,9 @@ namespace Deck
                 string path=Child(Demo,Names[i]);
                 Directory.CreateDirectory(path);
                 Local(path);
-                Fresh(Path.Combine(path,"示例.txt"),"叠放 · "+Names[i]+"\r\n\r\n这是一个独立的测试文件夹。\r\n在叠放里收起或展开时，这份文件的路径保持不变。\r\n");
+                Fresh(Path.Combine(path,"示例.txt"),"简桌 · "+Names[i]+"\r\n\r\n这是一个独立的测试文件夹。\r\n在简桌里收起或展开时，这份文件的路径保持不变。\r\n");
             }
-            Fresh(Path.Combine(Demo,"保留在外的示例.txt"),"这里是叠放的独立体验区。此文件没有加入叠放，始终可见。\r\n在组件菜单选择“还原目录，保留入口”或退出程序，已收纳的示例文件夹就会重新显示。\r\n");
+            Fresh(Path.Combine(Demo,"保留在外的示例.txt"),"这里是简桌的独立体验区。此文件没有加入简桌，始终可见。\r\n在组件菜单选择“还原目录，保留入口”或退出程序，已收纳的示例文件夹就会重新显示。\r\n");
             Fresh(Path.Combine(Data,"示例标识.txt"),String.Join("\r\n",ScanSeed()));
         }
         static IEnumerable<string> ScanSeed()

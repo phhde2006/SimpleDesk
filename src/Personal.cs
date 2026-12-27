@@ -8,7 +8,7 @@ using Microsoft.Win32;
 
 namespace Deck
 {
-    // A new account has no special folder, priority application or preferred editor.
+    // A new account uses the desktop shortcuts view, with no personal app or editor.
     internal sealed class Personal
     {
         const string Key="分组与入口";

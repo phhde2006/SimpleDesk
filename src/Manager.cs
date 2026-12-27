@@ -124,7 +124,7 @@ namespace Deck
             catch(Exception ex){Explain(ex.Message);}
             finally{busy=false;State();}
         }
-        void Explain(string message){MessageBox.Show(this,message,"叠放",MessageBoxButton.OK,MessageBoxImage.Information);}
+        void Explain(string message){MessageBox.Show(this,message,"简桌",MessageBoxButton.OK,MessageBoxImage.Information);}
         void Apply()
         {
             var selected=options.Where(o=>o.Item2.IsChecked==true).Select(o=>o.Item1.Copy()).ToList();

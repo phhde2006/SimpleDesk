@@ -1,12 +1,12 @@
 ﻿param([Parameter(Mandatory=$true)][string]$WorkRoot,
-      [string]$Executable=(Join-Path (Split-Path $PSScriptRoot -Parent) '叠放.exe'))
+      [string]$Executable=(Join-Path (Split-Path $PSScriptRoot -Parent) '简桌.exe'))
 $ErrorActionPreference = 'Stop'
 if($PSVersionTable.PSEdition -ne 'Desktop'){throw 'Run with Windows PowerShell 5.1 (powershell.exe).'}
 $source = [IO.Path]::GetFullPath($Executable)
 if(!(Test-Path -LiteralPath $source -PathType Leaf)){throw 'Build the release executable first.'}
 $root = Join-Path ([IO.Path]::GetFullPath($WorkRoot)) ('Deck-'+[guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($root)
-$exe = Join-Path $root '叠放.exe'
+$exe = Join-Path $root '简桌.exe'
 Copy-Item -LiteralPath $source -Destination $exe
 $journal = Join-Path $root '本地数据\恢复记录.bin'
 $demo = Join-Path $root '体验区'
@@ -28,7 +28,7 @@ function Get-DeckHiddenCount{
     @(Get-ChildItem -LiteralPath $demo -Directory -Force | Where-Object {($_.Attributes -band 6) -eq 6}).Count
 }
 function Get-DeckProcesses{
-    Get-Process -Name '叠放' -ErrorAction SilentlyContinue | Where-Object {$_.Path -eq $exe}
+    Get-Process -Name '简桌' -ErrorAction SilentlyContinue | Where-Object {$_.Path -eq $exe}
 }
 function Start-DeckTest{
     $script:main=Start-Process -FilePath $exe -ArgumentList '--demo' -PassThru -WindowStyle Hidden
@@ -44,7 +44,7 @@ function Stop-DeckTestProcess($p){
 function Get-DeckWindow{
     $cond=[Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ProcessIdProperty,$script:main.Id)
     [Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children,$cond) |
-      Where-Object {$_.Current.Name -eq '叠放桌面'} | Select-Object -First 1
+      Where-Object {$_.Current.Name -eq '简桌'} | Select-Object -First 1
 }
 function Invoke-DeckButton([string]$name){
     $w=Get-DeckWindow

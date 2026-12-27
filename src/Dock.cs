@@ -52,6 +52,8 @@ namespace Deck
         Tile target;
         List<Pin> queued;
         Menu quickMenu;
+        ShortcutWindow shortcuts;
+        internal bool IsShortcutWindow(IntPtr handle){return shortcuts!=null && handle==Win.Handle(shortcuts);}
         internal List<Pin> Items=new List<Pin>();
         internal bool Yielding{get{return yielding;}}
         internal bool Jumping{get{return target!=null;}}
@@ -61,7 +63,7 @@ namespace Deck
         internal double Travel{get{return travel;}}
         internal bool Borderless{get{return prefs.Borderless;}}
         internal bool Frosted{get{return prefs.Finish==DockFinish.Frosted;}}
-        internal DockLayer(Preferences p,Action open,Action<string> error,Action onClose):base("叠放应用栏",false)
+        internal DockLayer(Preferences p,Action open,Action<string> error,Action onClose):base("简桌应用栏",false)
         {
             prefs=p;menu=open;warn=error;close=onClose;
             InitLens();
@@ -75,9 +77,9 @@ namespace Deck
             };
             motion.Interval=TimeSpan.FromMilliseconds(16);
             motion.Tick+=delegate{Pose(time.Elapsed.TotalMilliseconds);};
-            IsVisibleChanged+=delegate{edgeTimer.IsEnabled=IsVisible&&auto&&!stopped;if(!IsVisible){EndLens(true);StopHop(false);}};
+            IsVisibleChanged+=delegate{edgeTimer.IsEnabled=IsVisible&&auto&&!stopped;if(!IsVisible){if(shortcuts!=null)shortcuts.Close();EndLens(true);StopHop(false);}};
             Closed+=delegate{
-                stopped=true;EndLens(true);edgeTimer.Stop();motion.Stop();if(quickMenu!=null)quickMenu.Close();
+                stopped=true;EndLens(true);edgeTimer.Stop();motion.Stop();if(quickMenu!=null)quickMenu.Close();if(shortcuts!=null)shortcuts.Close();
                 if(changes!=null)changes.Dispose();
             };
             MouseRightButtonUp+=delegate(object sender,MouseButtonEventArgs e){if(!e.Handled){e.Handled=true;menu();}};
@@ -249,8 +251,28 @@ namespace Deck
         {
             bool fresh=(Keyboard.Modifiers&ModifierKeys.Shift)!=0;
             BeginHop(tile);
-            try{tile.Pin.Activate(fresh);}
+            try{
+                if(tile.Pin.DesktopGroup&&!fresh){ShowDesktopLinks(tile);return;}
+                tile.Pin.Activate(fresh);
+            }
             catch(Exception ex){StopHop(true);warn(tile.Pin.Name+" 打开失败。\n"+ex.Message);}
+        }
+        void ShowDesktopLinks(Tile tile)
+        {
+            if(shortcuts!=null){shortcuts.Close();return;}
+            var source=DesktopLinks.Desktop;
+            var shared=DesktopLinks.Shared;
+            var popup=new ShortcutWindow(DesktopLinks.Read(source,shared),prefs.Material==2,delegate(Pin link){
+                try{using(var launched=Process.Start(DesktopLinks.Launch(link))){}}
+                catch(Exception ex){warn(link.Name+" 打开失败。\n"+ex.Message);}
+            },delegate{
+                try{DesktopLinks.Slot("",source,shared).Activate(true);}
+                catch(Exception ex){warn(ex.Message);}
+            });
+            shortcuts=popup;
+            popup.Closed+=delegate{if(shortcuts==popup)shortcuts=null;};
+            popup.Place(work,Left+Width*.5+(tile.X-plane.Width*.5)*scale,Top+Height-88*scale);
+            popup.Show();popup.Activate();
         }
         void SetCrab(double px,double py,double sx,double sy,double angle)
         {

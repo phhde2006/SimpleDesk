@@ -45,7 +45,7 @@ namespace Deck
         internal int Group{get{return group;}}
         internal Canvas Scene{get{return scene;}}
         internal int Material{get{return prefs.Material;}}
-        internal Widget(Session model,bool realWindow):base("叠放桌面",false)
+        internal Widget(Session model,bool realWindow):base("简桌",false)
         {
             live=realWindow;session=model;
             if(live)prefs.Load();
@@ -61,10 +61,10 @@ namespace Deck
             Loaded+=delegate
             {
                 if(!live||started)return;
-                started=true;Tray();
+                started=true;Tray();StartChecks();
                 Dock=new DockLayer(prefs,MainMenu,Warn,Close);
                 Dock.StartWatching();RefreshLayers(true);
-                if(session.Warning!=null)tray.ShowBalloonTip(5000,"叠放桌面",session.Warning,Forms.ToolTipIcon.Info);
+                if(session.Warning!=null)tray.ShowBalloonTip(5000,"简桌",session.Warning,Forms.ToolTipIcon.Info);
                 CheckDesktop();
             };
             Deactivated+=delegate{if(!dialog&&!MenuOpen&&Expanded&&!Fan.ReceivingDrop)Collapse();};
@@ -75,7 +75,7 @@ namespace Deck
                 if(closing)return;
                 try{session.Lease.Restore();}
                 catch(Exception ex){e.Cancel=true;Warn(ex.Message);return;}
-                closing=true;
+                closing=true;updateTimer.Stop();
                 Fan.Stop();
                 if(menu!=null)menu.Close();
                 if(tray!=null){tray.Visible=false;tray.Dispose();}
@@ -94,7 +94,7 @@ namespace Deck
         void Tray()
         {
             icon=System.Drawing.Icon.ExtractAssociatedIcon(System.Reflection.Assembly.GetExecutingAssembly().Location);
-            tray=new Forms.NotifyIcon{Icon=icon,Text="叠放桌面 · 单击展开，右击设置",Visible=true};
+            tray=new Forms.NotifyIcon{Icon=icon,Text="简桌 · 单击展开，右击设置",Visible=true};
             tray.MouseClick+=delegate(object sender,Forms.MouseEventArgs e)
             {
                 Dispatcher.BeginInvoke(new Action(delegate{
@@ -122,12 +122,12 @@ namespace Deck
             if(session.LostGuard())
             {
                 Redraw(false);
-                tray.ShowBalloonTip(3500,"叠放","恢复助手已停止，图标已还原。重新打开程序可继续收纳。",Forms.ToolTipIcon.Info);
+                tray.ShowBalloonTip(3500,"简桌","恢复助手已停止，图标已还原。重新打开程序可继续收纳。",Forms.ToolTipIcon.Info);
             }
             if(dialog||MenuOpen||Fan.ReceivingDrop)return;
             IntPtr current=Win.GetForegroundWindow();
             if(current==IntPtr.Zero)return;
-            if(current==Win.Handle(this)||current==Win.Handle(Dock)){foreground=IntPtr.Zero;desktopSettling=0;return;}
+            if(current==Win.Handle(this)||current==Win.Handle(Dock)||Dock.IsShortcutWindow(current)){foreground=IntPtr.Zero;desktopSettling=0;return;}
             bool isDesk=Win.IsDesk(current);
             if(!IsActive&&Expanded)Collapse();
             if(foreground!=current||desktop!=isDesk||WindowState==WindowState.Minimized)
@@ -320,7 +320,8 @@ namespace Deck
             menu.Add("外观设置   ›",Appearance,true);
             menu.Add("添加快捷方式…",PickLink);
             menu.Add("刷新固定应用",delegate{Safe(delegate{RefreshLayers(true);});});
-            menu.Line();menu.Add("退出并还原",Close);menu.Show();
+            menu.Line();menu.Add(CheckTitle(newer,updateBusy),delegate{BuildUpdateMenu().Show();},newer!=null);
+            menu.Add("退出并还原",Close);menu.Show();
         }
         void PickLink()
         {
@@ -425,7 +426,7 @@ namespace Deck
         void Warn(string message)
         {
             bool prev=dialog;dialog=true;
-            try{MessageBox.Show(this,message,"叠放桌面",MessageBoxButton.OK,MessageBoxImage.Information);}finally{dialog=prev;}
+            try{MessageBox.Show(this,message,"简桌",MessageBoxButton.OK,MessageBoxImage.Information);}finally{dialog=prev;}
         }
         void Safe(Action action){try{action();}catch(Exception ex){Warn(ex.Message);}}
     }

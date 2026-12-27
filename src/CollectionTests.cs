@@ -28,6 +28,7 @@ namespace Deck
         }
         static void CollectionChecks(Widget w,DockLayer bar,Rect area,Session session,bool preview)
         {
+            DesktopLinkChecks();
             var initial=Personal.Load();
             Check(initial.Labels.SequenceEqual(Store.Defaults)&&initial.Favorite==""&&initial.Priority==""&&initial.Editor==""&&!initial.Locked,
                 "no program, favorite or personal labels required on a new account");
@@ -99,7 +100,7 @@ namespace Deck
             var lead=Pins.Compose(new List<Pin>{Pins.Shortcut(priority)},folder,new[]{priority},priority);
             Check(lead.Count==3&&lead[0].Explorer&&lead[1].IsFolder&&lead[1].Name==Path.GetFileName(folder)&&lead[1].Target==folder&&lead[1].Image.PixelWidth==192
                 &&lead[2].Priority&&lead[2].Link==priority&&!lead[2].IsPmos,"user folder second and any priority app third with duplicate suppression");
-            Check(Pins.Compose(new List<Pin>(),"",new string[0],priority)[1].Priority,"omitting a personal folder does not leave a gap");
+            Check(Pins.Compose(new List<Pin>(),"",new string[0],priority)[2].Priority,"default desktop shortcuts precede the optional priority application");
             Check(Pins.Compose(new List<Pin>(),root,new string[0]).Count==2,"no accidental auto-pin by filename inside the selected folder");
             var pmos=Pins.Compose(new List<Pin>(),root,new string[0],planet).Last();
             Check(pmos.Priority&&pmos.IsPmos&&pmos.Image==Pins.PlanetIcon()&&pmos.StartInfo().FileName==planet,"opt-in planet retains transparent artwork and original shortcut");
@@ -145,7 +146,7 @@ namespace Deck
             }
             session.Change(true,restoreSamples,true);
             initial.Save();initial.ApplyNames();w.Fan.Updated();w.HideList();
-            Check(Pins.Read().All(p=>!p.Priority&&!p.IsFolder)&&Store.Groups.SequenceEqual(Store.Defaults),"clear personal choices without losing taskbar apps");
+            Check(Pins.Read()[1].DesktopGroup&&!Pins.Read().Any(p=>p.Priority)&&Store.Groups.SequenceEqual(Store.Defaults),"clear personal choices without losing taskbar apps");
         }
     }
 }

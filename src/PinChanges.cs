@@ -72,7 +72,7 @@ namespace Deck
             dispatcher=Dispatcher.CurrentDispatcher;deliver=callback;reader=source;keyPath=regPath;
             Observe(links,"*.lnk");
             if(!String.IsNullOrEmpty(priority)&&!Store.Same(Path.GetDirectoryName(priority),links))Observe(Path.GetDirectoryName(priority),Path.GetFileName(priority));
-            worker=new Thread(Run){IsBackground=true,Name="叠放 · 固定项通知"};
+            worker=new Thread(Run){IsBackground=true,Name="简桌 · 固定项通知"};
             worker.SetApartmentState(ApartmentState.STA);worker.Start();
         }
         void Observe(string path,string filter)

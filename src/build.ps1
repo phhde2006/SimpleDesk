@@ -7,7 +7,7 @@ $flags = @('/nologo','/optimize+','/platform:x64','/codepage:65001','/warn:4','/
 $output = [IO.Path]::GetFullPath($Destination)
 [void][IO.Directory]::CreateDirectory($output)
 $files = Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.cs' -File | Where-Object Name -ne 'Tests.cs' | Select-Object -ExpandProperty FullName
-$exe = Join-Path $output '叠放.exe'
+$exe = Join-Path $output '简桌.exe'
 $icon = Join-Path $PSScriptRoot 'Stack.ico'
 $flags += '/resource:' + (Join-Path $PSScriptRoot 'StackPages.png') + ',Deck.StackPages.png'
 $flags += '/resource:' + (Join-Path $PSScriptRoot 'PmosPlanet.png') + ',Deck.PmosPlanet.png'

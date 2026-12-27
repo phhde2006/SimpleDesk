@@ -84,7 +84,7 @@ namespace Deck
             if(group<1||group>4)throw new ArgumentOutOfRangeException("group");
             string path=LocalRecord.Normalize(input);
             if(Store.Same(path,Store.Data)||path.StartsWith(Store.Data+"\\",StringComparison.OrdinalIgnoreCase))
-                throw new IOException("请勿添加叠放的内部数据。");
+                throw new IOException("请勿添加简桌的内部数据。");
             var e=new Entry{Group=group,Path=path,Name=LocalRecord.Title(path),Linked=true,Id=""};
             if(File.Exists(path))e.IsFile=true;
             else if(Directory.Exists(path)){using(var f=new Folder(path,false))e.Id=f.Id;}

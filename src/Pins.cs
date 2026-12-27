@@ -15,7 +15,7 @@ namespace Deck
     internal sealed class Pin
     {
         internal string Name, Link, Target, AppId, Arguments, IconPath;
-        internal bool IsFolder, IsPmos, Manual, Priority;
+        internal bool IsFolder, IsPmos, Manual, Priority, DesktopGroup;
         internal BitmapSource Image;
         internal static readonly string Shell=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe");
         internal bool Explorer {get{return !IsFolder && (Store.Same(Path.GetFileName(Link),"File Explorer.lnk") || (Store.Same(Target,Shell) && String.IsNullOrWhiteSpace(Arguments)));}}
@@ -231,10 +231,8 @@ namespace Deck
             var list=new List<Pin>();
             var explorer=raw.FirstOrDefault(x=>x.Explorer)??new Pin{Name="文件资源管理器",Target=Pin.Shell,Image=GetIcon(Pin.Shell)};
             list.Add(explorer);
-            if(Directory.Exists(quick))
-            {
-                list.Add(new Pin{Name=LocalRecord.Title(quick),IsFolder=true,Target=quick,Image=PagesIcon()});
-            }
+            var slot=DesktopLinks.Slot(quick,DesktopLinks.Desktop,DesktopLinks.Shared);
+            if(slot!=null)list.Add(slot);
             var favorite=Shortcut(priority);
             if(favorite!=null&&!list.Any(p=>p.Equivalent(favorite))){
                 favorite.Priority=true;list.Add(favorite);

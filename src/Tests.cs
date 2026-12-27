@@ -85,6 +85,7 @@ namespace Deck
 
             Rect area=new Rect(0,0,1536,864);
             var w=new Widget(s,false);w.Position(area);
+            UpdateChecks(w);
             var opt=new Preferences();
             var bar=new DockLayer(opt,delegate{},delegate(string msg){throw new Exception(msg);},delegate{});
             bar.Refresh(area,true);
@@ -258,6 +259,7 @@ namespace Deck
         [STAThread] internal static int Main(string[] args)
         {
             Console.OutputEncoding=new UTF8Encoding(false);
+            if(args.Length==1 && args[0]=="--proof")return 31;
             if(args.Length==1 && args[0]==Path.Combine(Store.Home,"收藏测试","研究 & 开发 01")){Console.WriteLine(args[0]);return 0;}
             try
             {
