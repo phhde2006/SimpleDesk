@@ -1,67 +1,46 @@
-# 简桌 · v1.0.1 交接
+# 简桌 · v1.0.2 交接
 
-快照 SD-1.0.1 · 2026-12-27 22:47 +08:00 · 分支 `main` · 功能提交 `6d41d4844ae500ee8e981ae7358123fbe9fd385b` · 交接时尚有本版文档与演示图片待提交。
+快照 SD-1.0.2 · 2026-12-28 00:12 +08:00 · 分支 `main` · 功能提交 `3240c12bc65ea34265df015d185912241410adc8` · 发布标签 `v1.0.2`。
 
-## 当前目标
+## 当前版本
 
-交付 Windows x64 便携版。用户在右侧分类文件和文件夹，在底部启动应用。项目、文件和已保存的工作区引用保持原位置。本版功能改动可由 `v1.0.0..6d41d48` 复核。
+[默认下载 · 腾讯云](https://square-skunk-d0gab3zbhc73fea03-1558121591.tcloudbaseapp.com/simpledesk/SimpleDesk-v1.0.2-win-x64.zip)　·　[GitHub Release](https://github.com/phhde2006/SimpleDesk/releases/tag/v1.0.2)　·　[项目说明](PROJECT_CONTEXT.md)　·　[验证记录](docs/verification.md)　·　[待办](TODO.md)
+
+本版让新用户一次整理自己的桌面，并可撤销。保留已有分组、收藏和工作区的原路径。变更可从 `v1.0.1..v1.0.2` 复核，上一版提交为 `1973e4ff9d5c92dd5b8e98c13878455759f60ed8`。旧版交接见 [v1.0.1 快照](https://github.com/phhde2006/SimpleDesk/blob/v1.0.1/HANDOFF.md)。
 
 ## 本轮完成
 
-- 项目统一命名为「简桌 · SimpleDesk」，仓库为 [phhde2006/SimpleDesk](https://github.com/phhde2006/SimpleDesk)，新程序名为 `简桌.exe`。保留原安装位置和本地数据保护标识以兼容旧配置。
-- 底栏第二格优先显示个人自选文件夹。默认快捷方式面板读取已有桌面链接，支持搜索、翻页、刷新和原参数启动。
-- 右键「检查更新…」可手动查询，或关闭每日检查。只提醒已核对安装包的更高正式版。后续发布须遵守[版本与文件名约定](PROJECT_CONTEXT.md#更新提醒与发布约定)。
-
-- 两个组件提供五种外观。三款扇面均有单区悬停放大，透明和磨砂底栏共用连续放大、无底板应用名与小螃蟹双跳。透明可细分为细边和无框。
-- 四个分组可单独命名。拖入、文件多选、同名文件、混合列表、搜索、换组、定位和移除入口都以原件留在原处为前提。
-- 新装从空分组开始。常用文件夹、优先应用、右键打开程序与路径传递方式由使用者设置。没有特定编辑器也可以打开文件和目录。
-- 本机升级保留原账户的选择和分组。原先的真实目录处于「仅入口」，资源管理器可以正常枚举。公开仓库和 ZIP 不含个人记录、原屏幕录制或桌面截图。
-
-## 进度与验收
-
-| 项目 | 结果 | 复验 |
-| --- | --- | --- |
-| Windows x64 编译及功能 | 252 项通过，Git 源码快照另行构建复验 | [项目说明](PROJECT_CONTEXT.md) 的 `build.ps1 -Tests` 和 `DeckTests.exe` |
-| 发行程序 | 10 项通过，含全新启动、隔离体验区、单实例、展开收起、进程中断和恢复 | 对解压后的程序运行 `src/verify.ps1` |
-| 原地址 | 12 个目录全部可读且可枚举，路径、身份及其他属性一致 | [实机记录](docs/verification.md) |
-| 便携包 | 仅程序、使用说明与两份许可说明 | [校验文件](https://github.com/phhde2006/SimpleDesk/releases/download/v1.0.1/SHA256SUMS.txt) |
-
-## 改动位置
-
-| 文件 | 变化 |
+| 入口或模块 | 行为与复验位置 |
 | --- | --- |
-| `src/DesktopLinks.cs`、`src/ShortcutWindow.cs`、`src/DesktopLinkTests.cs` | 读取现有快捷方式，当前页图标加载、键盘导航和启动验证 |
-| `src/ReleaseCheck.cs`、`src/UpdateNotice.cs`、`src/UpdateTests.cs` | 稳定版标签、文件名、可用性检查、提醒状态及关闭选项 |
-| `src/Program.cs`、`Profile.cs`、`Manager.cs`、`Folders.cs` | 区分全新空配置与体验区，保留目录身份检查，可清空桌面选择，排除所有单独收藏的条目 |
-| `src/FanView.cs`、`FanFocus.cs`、`Sakura.cs` | 放大、旋转、裁剪、按钮命中和长名称排版 |
-| `src/Widget.cs`、`ItemActions.cs`、`Library.cs` | 文件列表、分页、拖入、显示所在位置与独立收藏记录 |
-| `src/Personal.cs`、`PersonalWindow.cs` | 入口设置、程序选择、命名、存储与回读 |
-| `src/Dock.cs`、`DockFocus.cs`、`PinChanges.cs`、`Pins.cs` | 连续放大、透明名称、按个人设置排序并订阅固定项变化 |
-| `src/Tests.cs`、`SpringTests.cs`、`PortableTests.cs`、`CollectionTests.cs`、`verify.ps1` | 隔离环境的功能、WPF 事件、跨进程参数、恢复和启动测试 |
-| `README.md`、`CHANGELOG.md`、`docs/` | 操作、外观示例、版本和验证边界 |
+| 首次打开、右键菜单和托盘 | 沿用樱花风格，突出「一键部署」和「一键复原」。预览可跳过。参见 [部署预览](docs/deploy.png)、`src/DeployWindow.cs` 和 `src/DeployActions.cs`。 |
+| 桌面和四组 | `src/Deployment.cs` 从当前账户的实际桌面扫描，先保留已有入口，再将新增普通目录依次分到文件夹最少的组。不移动原件，不将本机路径写入安装包。 |
+| 底部应用栏 | 部署后第一格是资源管理器，第二格汇集个人与公共桌面的快捷方式。复用「快捷方式」或 `Shortcuts`，没有时创建个人桌面的「快捷方式」。旧版自选入口在复原后生效。 |
+| 图标与复原 | `src/DesktopIcons.cs` 通过 Explorer 的活动桌面视图读取和设置图标显示。退出恢复本次会话状态，重启简桌再次应用部署。一键复原撤销部署，回到首次部署前的状态。 |
+| 更新与打包 | `src/UpdateChannels.cs`、`ReleaseCheck.cs`、`UpdateNotice.cs` 实现双渠道。`src/package.ps1` 生成 ZIP 和校验清单。旧程序在部分机器使用过旧的 TLS 默认值，本版明确以 .NET Framework 4.8 为目标。 |
 
-## 已验证方案与边界
+## 每次更新都要同步腾讯云和 GitHub
 
-将收藏与目录属性操作分开，目录按身份校验，普通文件按路径访问。只改分组不会引起文件系统移动。用 Windows 桌面图标显示开关控制整个桌面时，目录枚举不受影响。可选隐藏会使部分扫描程序忽略目录。程序不会改 Windows 搜索索引配置。
+**网站与 README 的首选下载为腾讯云，GitHub 是第二个可选入口。** 继续使用现有静态托管目录 `https://square-skunk-d0gab3zbhc73fea03-1558121591.tcloudbaseapp.com/simpledesk/`。原始的 [v1.0.1 直链](https://square-skunk-d0gab3zbhc73fea03-1558121591.tcloudbaseapp.com/simpledesk/SimpleDesk-v1.0.1-win-x64.zip) 继续有效。每次升级使用新的版本文件名，保留旧版链接。
 
-## 未解决事项
+1. 用 `git grep` 核对版本、下载地址和入口。同步应用版本、清单、测试、使用说明、README、CHANGELOG、交接和中文发行说明。按[构建与复验](PROJECT_CONTEXT.md#构建与复验)从干净源码构建并测试，正式包只生成一次。
+2. 腾讯云只增量上传 `simpledesk/SimpleDesk-vX.Y.Z-win-x64.zip` 和 `simpledesk/SHA256SUMS.txt`。**先传 ZIP，确认可读，再更新同目录的清单。** 不清空托管目录。清单为单行 ASCII，校验值与文件名之间恰好两个空格。可在仅含这两个文件的目录使用 CloudBase CLI 的 `hosting deploy`，目标子目录 `simpledesk`，明确指定正确环境，`--entry SHA256SUMS.txt --verify`，不使用清理选项。
+3. 向 `phhde2006/SimpleDesk` 的 `main` 提交源码和文档，正式标签使用 `vX.Y.Z`。GitHub Release 附同一份 ZIP、校验清单和中文说明，两个附件齐全后再设为最新正式版。不要将重新压缩的 ZIP 当作同一份发布包。
+4. 两端分别匿名下载，核对 HTTP 状态、ZIP 和 EXE 的 SHA-256。腾讯云用无参数 URL 读取[正式清单](https://square-skunk-d0gab3zbhc73fea03-1558121591.tcloudbaseapp.com/simpledesk/SHA256SUMS.txt)，留意 CDN 缓存。用旧版号和当前版号分别检查自动、腾讯云、GitHub，前者应发现安装包，后者不重复提醒。旧版若因 TLS 无法检查，直接从主页下载安装包。
+5. 如需撤回，先在用户侧用当前版本「一键复原」再退出。保留本地数据和原安装目录，恢复经核对的备份。发布侧如需切回旧版，须协调腾讯云清单、首页和 GitHub 最新正式版，避免两个渠道指向不同版本。旧版 ZIP 保留供回退使用。
 
-- SD-21、SD-27、SD-31 需独立账户实测多窗口切换、真实固定或取消固定，以及资源管理器拖放到不同应用的行为。
-- SD-22 需要混合缩放设备与断电测试环境。SD-23 需核对编辑器是否实际加载所传项目。传参正确不能证明所有程序会打开工作区。
+本版清单应为
 
-## 首要下一步
+```text
+869abd7d60af3b93c63c3eea7aed1980bc26f51973292bf7b6df4cd831e4bd0a  SimpleDesk-v1.0.2-win-x64.zip
+```
 
-先执行 [SD-21](TODO.md)，在独立测试账户用两套应用配置分别验证普通点击、Shift 点击和既有窗口的切换。再处理 SD-27 与 SD-31。
+## 验收与边界
 
-## 曾遇到的问题
+- Windows 11 x64 单主屏、125% 缩放。功能测试 323 项通过，Git 快照重建后同样通过。发行包解压后通过 10 项进程检查，腾讯云回下载的副本也通过这 10 项检查。
+- 在独立目录通过原生界面执行部署、重启和复原，核对底栏与桌面文件。既有安装完成原位更新与部署，原有设置和快捷方式校验一致。没有把个人目录、配置、真实桌面截图或测试日志放入发行包。
+- 本机原来已隐藏桌面图标。真实 Shell 已验证读取和保持原状态，显示与隐藏的切换、开关失败和回滚覆盖于模拟测试。另一台电脑、混合 DPI、多屏和真实断电尚未验证。
+- 腾讯云仅托管两个公开文件。程序在本地运行，不上传用户的桌面内容或快捷方式。日常检查默认先腾讯云，失败时再用 GitHub。手动指定后仅访问该来源。
 
-- GitHub 匿名 API 在共享网络下曾返回 403。更新检测只请求 GitHub 最新正式版页面与明确的安装包地址，不需要个人令牌。
-- 采用固定延时检查菜单时曾出现 `FAIL idle flower opens into a fan`。测试改为等待原生按钮可见，避开窗口布局与焦点变化的时差。复测时保留可交互桌面。
-- 先前给桌面目录加隐藏与系统属性，资源管理器可能显示空目录。执行「还原目录，保留入口」后重新核对原身份。不要通过替换目录或放宽全局受保护文件显示设置来处理。
-- 当外部窗口持有焦点时，拖入花朵后菜单可能过早收起。拖放经过花朵或扇区会延长展开状态，已加入 WPF 事件测试。物理拖放覆盖范围见 SD-31。
+## 接手顺序
 
-## 接手注意事项
-
-不要提交 `本地数据/`、体验区、真实录屏、个人路径或 `--preview` 的原始输出。备份、个人设置与测试工作目录只留本机。新开发者使用仓库中的编译脚本和嵌入资源即可，不需要原机器的资料。升级原安装时先退出，保留同一 Windows 账户、安装位置和完整本地数据。
-
-接手时先读 [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md)，用全新临时目录执行其中的构建和测试命令。本次验证设备得到 252 项功能和 10 项进程检查通过，具体数量随系统能力略有变化。随后按 [TODO.md](TODO.md) 的 SD-21 复验多窗口切换。
+先读 [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md) 了解状态文件、恢复助手与构建命令。优先核对 [SD-40](TODO.md) 的独立账户桌面复原，再验证 SD-35 的真实系统通知。其余多窗口、固定项、拖放、多屏和应用参数场景继续保留。后续升级勿更换原账户和目录，不提交 `本地数据/`、体验区、用户备份或 `--preview` 的真实桌面输出。

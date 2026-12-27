@@ -1,5 +1,13 @@
 # 更新日志
 
+## [v1.0.2](https://github.com/phhde2006/SimpleDesk/releases/tag/v1.0.2) · 2026-12-28
+
+- 首次打开时预览桌面文件夹和快捷方式数量。选择「稍后」可手动整理，确认「一键部署」后才会收起桌面图标、均衡分配新增文件夹入口，并在底栏第二格显示快捷方式。保留已有分组和收藏，原件留在原处。
+- 「退出并还原」恢复图标显示状态，下次启动简桌时重新应用部署。程序不会添加开机自启项。「一键复原」撤销部署，恢复原有分组和底栏设置。只清理本次新建、身份未变且仍为空的「快捷方式」目录。
+- 更新来源可选自动、腾讯云或 GitHub。自动模式优先腾讯云，检查失败时回退到 GitHub。手动指定后只访问所选来源。确认下载后，浏览器打开腾讯云 ZIP 或 GitHub 正式发布页。保留每日检查间隔和跨来源提醒记录。
+- 明确指定 .NET Framework 4.8，让更新检查使用 Windows 的默认 TLS 设置。旧版无法连接 GitHub 时，可从[腾讯云](https://square-skunk-d0gab3zbhc73fea03-1558121591.tcloudbaseapp.com/simpledesk/SimpleDesk-v1.0.2-win-x64.zip)或 [GitHub](https://github.com/phhde2006/SimpleDesk/releases/download/v1.0.2/SimpleDesk-v1.0.2-win-x64.zip) 下载。
+- 新增 `src/package.ps1`，只打包程序、使用说明和两份许可文件，生成 `SHA256SUMS.txt`。[验证记录](docs/verification.md)包含 323 项功能检查与 10 项进程检查。
+
 ## [v1.0.1](https://github.com/phhde2006/SimpleDesk/releases/tag/v1.0.1) · 2026-12-27
 
 - 项目更名为「简桌 · SimpleDesk」。程序名为 `简桌.exe`，沿用原安装目录和本地记录的读取方式。旧版本保留在发布历史中。
