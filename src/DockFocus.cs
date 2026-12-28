@@ -36,7 +36,7 @@ namespace Deck
         }
         void TrackLens(object sender,MouseEventArgs e)
         {
-            if(plane==null||stopped||yielding||Jumping||tiles.Count==0||e.RightButton==MouseButtonState.Pressed)return;
+            if(plane==null||stopped||yielding||Jumping||dragPin!=null||tiles.Count==0||e.RightButton==MouseButtonState.Pressed)return;
             var p=e.GetPosition(plane);
             double side=spread/2+stride/2;
             if(p.Y>65 || p.Y<(pointing?-24:0) || p.X<tiles[0].X-side || p.X>tiles[tiles.Count-1].X+side)
@@ -49,7 +49,7 @@ namespace Deck
         // Interpolate the actual button transforms, keeping pointer hit testing and UI Automation in sync.
         void AimLens(double px)
         {
-            if(plane==null||stopped||yielding||Jumping||tiles.Count==0)return;
+            if(plane==null||stopped||yielding||Jumping||dragPin!=null||tiles.Count==0)return;
             if(pointing&&Math.Abs(mouseX-px)<.05)return;
             pointing=true;mouseX=px;
             double focus=Math.Max(tiles[0].X,Math.Min(tiles[tiles.Count-1].X,px));
@@ -179,7 +179,7 @@ namespace Deck
         }
         internal bool Gliding{get{return glide.IsEnabled;}}
         internal double FocusScale(int i){return tiles[i].Lens.ScaleY;}
-        internal double CenterOf(int i){return tiles[i].X+tiles[i].Slide.X;}
+        internal double CenterOf(int i){return tiles[i].X+tiles[i].Slide.X+tiles[i].Push.X;}
         internal double ExtraWidth{get{return spread;}}
         internal int NamedTile{get{return tiles.IndexOf(labelTile);}}
         internal bool CaptionTransparent{get{return titleArt!=null&&!titleArt.IsHitTestVisible&&tiles.TrueForAll(t=>t.Button.ToolTip==null);}}

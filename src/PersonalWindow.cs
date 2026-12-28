@@ -54,8 +54,9 @@ namespace Deck
             body.Children.Add(boxes);Hint("最多 16 个字符，短名称在扇面上更清晰。改名保留原有内容。");
             Section("底部应用栏");
             Location(0,"常用文件夹","留空时自动显示桌面快捷方式");
-            if(Deployment.UsingDock)Hint("部署期间第二格固定为快捷方式。常用文件夹在一键复原后生效。");
+            if(Deployment.UsingDock)Hint("部署期间使用快捷方式面板，常用文件夹在一键复原后生效。");
             Location(1,"优先应用","选填，选择一个 .lnk 快捷方式");
+            Hint("底栏图标可拖动排序。右击默认入口可移除，右击樱花可加回。");
             Section("右键打开方式");
             Location(2,"打开程序","选填，指定编辑器或其他程序");
             var suggestions=new WrapPanel{Margin=new Thickness(0,1,0,2)};

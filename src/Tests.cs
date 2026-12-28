@@ -103,6 +103,7 @@ namespace Deck
             if(preview)Render("home",area,w,bar,true);
             SpringChecks(w,bar,area,opt,preview);
             UserPinChecks();
+            DockOrderChecks();
             ShortcutCopyChecks();
             CollectionChecks(w,bar,area,s,preview);
             if(preview)Render("crescent",area,w,bar,true);

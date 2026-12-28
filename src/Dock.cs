@@ -16,7 +16,8 @@ namespace Deck
     {
         readonly Preferences prefs;
         readonly UI ui=new UI();
-        readonly Action menu,close;
+        readonly Action<Pin> menu;
+        readonly Action close;
         readonly Action<string> warn;
         readonly DispatcherTimer edgeTimer=new DispatcherTimer(DispatcherPriority.Background);
         readonly DispatcherTimer motion=new DispatcherTimer(DispatcherPriority.Render);
@@ -35,6 +36,9 @@ namespace Deck
             internal readonly ScaleTransform Lens=new ScaleTransform();
             internal readonly ScaleTransform Aspect=new ScaleTransform();
             internal readonly TranslateTransform Slide=new TranslateTransform();
+            // Reordering and hover magnification can run together without moving the slot centers.
+            internal readonly TranslateTransform Push=new TranslateTransform();
+            internal double PushGoal,PushSpeed;
             internal DrawingImage NameArt;
             internal readonly ScaleTransform Size=new ScaleTransform();
             internal readonly RotateTransform Turn=new RotateTransform();
@@ -43,7 +47,7 @@ namespace Deck
         Rect work;
         bool yielding,auto,stopped;
         DateTime stay;
-        int page,pages=1;
+        int page,pages=1,pageSize;
         double scale,homeX,homeY,x0,y0,x,y,travel;
         Image crab;
         readonly ScaleTransform squash=new ScaleTransform();
@@ -63,10 +67,10 @@ namespace Deck
         internal double Travel{get{return travel;}}
         internal bool Borderless{get{return prefs.Borderless;}}
         internal bool Frosted{get{return prefs.Finish==DockFinish.Frosted;}}
-        internal DockLayer(Preferences p,Action open,Action<string> error,Action onClose):base("简桌应用栏",false)
+        internal DockLayer(Preferences p,Action<Pin> open,Action<string> error,Action onClose):base("简桌应用栏",false)
         {
             prefs=p;menu=open;warn=error;close=onClose;
-            InitLens();
+            InitLens();InitReorder();
             edgeTimer.Interval=TimeSpan.FromMilliseconds(82);
             edgeTimer.Tick+=delegate{
                 if(auto&&IsVisible){
@@ -77,12 +81,12 @@ namespace Deck
             };
             motion.Interval=TimeSpan.FromMilliseconds(16);
             motion.Tick+=delegate{Pose(time.Elapsed.TotalMilliseconds);};
-            IsVisibleChanged+=delegate{edgeTimer.IsEnabled=IsVisible&&auto&&!stopped;if(!IsVisible){if(shortcuts!=null)shortcuts.Close();EndLens(true);StopHop(false);}};
+            IsVisibleChanged+=delegate{edgeTimer.IsEnabled=IsVisible&&auto&&!stopped;if(!IsVisible){CancelReorder();if(shortcuts!=null)shortcuts.Close();EndLens(true);StopHop(false);}};
             Closed+=delegate{
-                stopped=true;EndLens(true);edgeTimer.Stop();motion.Stop();if(quickMenu!=null)quickMenu.Close();if(shortcuts!=null)shortcuts.Close();
+                stopped=true;CancelReorder();EndLens(true);edgeTimer.Stop();motion.Stop();if(quickMenu!=null)quickMenu.Close();if(shortcuts!=null)shortcuts.Close();
                 if(changes!=null)changes.Dispose();
             };
-            MouseRightButtonUp+=delegate(object sender,MouseButtonEventArgs e){if(!e.Handled){e.Handled=true;menu();}};
+            MouseRightButtonUp+=delegate(object sender,MouseButtonEventArgs e){if(!e.Handled){e.Handled=true;menu(null);}};
             PreviewKeyDown+=delegate(object sender,KeyEventArgs e){if(e.Key==Key.F4 && Keyboard.Modifiers==ModifierKeys.Alt){e.Handled=true;close();}};
             PreviewMouseWheel+=delegate(object sender,MouseWheelEventArgs e){if(pages>1){Flip(e.Delta>0?-1:1);e.Handled=true;}};
         }
@@ -97,8 +101,8 @@ namespace Deck
         void Receive(List<Pin> pins)
         {
             if(stopped||pins==null||pins.Count==0)return;
-            if(Jumping){queued=pins;return;}
-            queued=null;Items=pins;Refresh(work,false);
+            if(Jumping||dragPin!=null){queued=pins;return;}
+            queued=null;Items=Order.Arrange(pins);Refresh(work,false);
         }
         internal void Layer(bool raised)
         {
@@ -109,12 +113,13 @@ namespace Deck
         internal void Refresh(Rect rect,bool read)
         {
             if(stopped)return;
+            if(dragPin!=null){page=originalPage;ClearReorder();}
             work=rect;
             if(read){
                 if(changes!=null)changes.Invalidate();
-                queued=null;Items=Pins.Read();
+                queued=null;Items=Order.Arrange(Pins.Read());
             }
-            else if(queued!=null){Items=queued;queued=null;}
+            else if(queued!=null){Items=Order.Arrange(queued);queued=null;}
             if(Jumping)StopHop(false);
             auto=Win.AutoHide();
             edgeTimer.IsEnabled=IsVisible&&auto;
@@ -125,6 +130,7 @@ namespace Deck
         {
             if(Jumping)StopHop(false);
             page=(page+delta+pages)%pages;Draw();
+            if(dragPin!=null){UpdateLayout();PreviewMove(Mouse.GetPosition(plane));}
         }
         static DrawingImage Ring()
         {
@@ -139,16 +145,28 @@ namespace Deck
             }
             art.Freeze();var image=new DrawingImage(art);image.Freeze();return image;
         }
+        // Only default entries still at the front repeat across pages. Moving one
+        // into the application list frees it from the repeated section.
+        int LeadingCount(){return Items.TakeWhile(DockOrder.IsDefault).Count();}
+        int PageFor(int index)
+        {
+            int first=LeadingCount();
+            return Math.Max(0,index-first)/Math.Max(1,capacity-first);
+        }
+        int capacity;
         void Draw()
         {
+            StopPush();
             EndLens(true);
-            int n=Items.Count,first=Items.TakeWhile(x=>x.Explorer||x.IsFolder||x.Priority).Count();
+            pressed=null;
+            int n=Items.Count,first=LeadingCount();
             scale=Math.Min(1.34,Math.Max(.8,Math.Min(work.Width/1536,work.Height/764)));
             double room=work.Width/scale-152;
-            int capacity=Math.Max(first+1,(int)((room-57)/45));
-            pages=Math.Max(1,(int)Math.Ceiling(Math.Max(0,n-first)/(double)(capacity-first)));
+            capacity=(int)((room-57)/45);
+            pageSize=Math.Max(1,capacity-first);
+            pages=Math.Max(1,(int)Math.Ceiling(Math.Max(0,n-first)/(double)pageSize));
             page=Math.Min(pages-1,page);
-            var slice=Items.Take(first).Concat(Items.Skip(first+page*(capacity-first)).Take(capacity-first)).ToList();
+            var slice=Items.Take(first).Concat(Items.Skip(first+page*pageSize).Take(pageSize)).ToList();
             double arrow=pages>1?28:0;
             double unit=Math.Min(60,Math.Max(25,(room-arrow*2)/Math.Max(1,slice.Count)));
             double size=Math.Min(42,unit*.7),extra=first>0 && slice.Count>first?17:0;
@@ -162,6 +180,7 @@ namespace Deck
             plateZoom=new ScaleTransform();splitShift=new TranslateTransform();
             backShift=new TranslateTransform();nextShift=new TranslateTransform();
             UI.Move(area,plane,(Width-w*scale)/2,Height-(h+9)*scale);
+            plane.Visibility=n==0?Visibility.Hidden:Visibility.Visible;
             if(prefs.Borderless)
             {
                 plane.Background=surface;
@@ -212,31 +231,28 @@ namespace Deck
             UI.Move(plane,crab,0,0);SetCrab(homeX,homeY,1,1,0);
             titleArt=new Image{IsHitTestVisible=false,Stretch=Stretch.None,Visibility=Visibility.Collapsed,Effect=Art.Shadow(4.4,1.1,.94,"050F20")};
             UI.Move(plane,titleArt,0,0);
+            if(dragPin!=null)AddDragArt(IconExtent(dragPin,size));
+        }
+        static double IconExtent(Pin pin,double size)
+        {
+            return size*(pin.IsFolder?46/42.0:pin.IsPmos?54/42.0:pin.AppId!=null&&pin.AppId.StartsWith("OpenAI.",StringComparison.OrdinalIgnoreCase)?.936:1);
         }
         void AddTile(Canvas plane,Pin pin,double cx,double unit,double size)
         {
             Tile tile=new Tile{Pin=pin,X=cx};
-            double extent=size*(pin.IsFolder?46/42.0:pin.IsPmos?54/42.0:pin.AppId!=null&&pin.AppId.StartsWith("OpenAI.",StringComparison.OrdinalIgnoreCase)?.936:1);
+            double extent=IconExtent(pin,size);
             var halo=new Image{Source=ringArt,Width=size*1.86,Height=size*1.86,RenderTransformOrigin=new Point(.5,.5),IsHitTestVisible=false,RenderTransform=tile.Turn,Opacity=0};
             tile.Halo=halo;UI.Move(plane,halo,cx-halo.Width/2,30.5-halo.Height/2);
-            FrameworkElement img;
-            if(pin.Image!=null){
-                img=new Image{Source=pin.Image,Stretch=Stretch.Uniform};
-                RenderOptions.SetBitmapScalingMode(img,BitmapScalingMode.HighQuality);
-            }else{
-                var initial=ui.Label(String.IsNullOrEmpty(pin.Name)?"?":pin.Name.Substring(0,1),size*.52,Brushes.White,true);
-                initial.HorizontalAlignment=HorizontalAlignment.Center;img=ui.Card(11,Art.B("645763"),initial);
-            }
-            img.Width=img.Height=extent;img.HorizontalAlignment=HorizontalAlignment.Center;img.VerticalAlignment=VerticalAlignment.Center;
+            FrameworkElement img=IconFor(pin,extent);
             img.RenderTransformOrigin=new Point(.5,.78);
             var artScale=new TransformGroup();artScale.Children.Add(tile.Aspect);artScale.Children.Add(tile.Size);
             img.RenderTransform=artScale;
-            img.Effect=Art.Shadow(4,1.5,.32,"06132B");tile.Image=img;
+            tile.Image=img;
             var button=ui.ActionButton(img,pin.Name,delegate{Run(tile);},0,surface,surface);
             button.Width=unit;button.Height=65;
             button.ToolTip=null;
             button.RenderTransformOrigin=new Point(.5,.84);
-            var lens=new TransformGroup();lens.Children.Add(tile.Lens);lens.Children.Add(tile.Slide);
+            var lens=new TransformGroup();lens.Children.Add(tile.Lens);lens.Children.Add(tile.Slide);lens.Children.Add(tile.Push);
             button.RenderTransform=lens;
             button.GotKeyboardFocus+=delegate{if(!IsMouseOver&&Keyboard.FocusedElement==button)AimLens(tile.X);};
             button.LostKeyboardFocus+=delegate{if(!IsMouseOver)EndLens(false);};
@@ -246,9 +262,27 @@ namespace Deck
                     try{UserPins.Change(pin.Link,true);Refresh(work,true);}
                     catch(Exception ex){warn(ex.Message);}
                 },true);
-                quickMenu.Add("更多设置…",menu);quickMenu.Show();
+                quickMenu.Add("更多设置…",delegate{menu(null);});quickMenu.Show();
+            };
+            else if(DockOrder.IsDefault(pin))button.MouseRightButtonUp+=delegate(object o,MouseButtonEventArgs e){
+                e.Handled=true;EndLens(false);menu(pin);
             };
             tile.Button=button;tiles.Add(tile);UI.Move(plane,button,cx-unit/2,0);
+            EnableReorder(tile);
+        }
+        FrameworkElement IconFor(Pin pin,double extent)
+        {
+            FrameworkElement img;
+            if(pin.Image!=null){
+                img=new Image{Source=pin.Image,Stretch=Stretch.Uniform};
+                RenderOptions.SetBitmapScalingMode(img,BitmapScalingMode.HighQuality);
+            }else{
+                var initial=ui.Label(String.IsNullOrEmpty(pin.Name)?"?":pin.Name.Substring(0,1),extent*.52,Brushes.White,true);
+                initial.HorizontalAlignment=HorizontalAlignment.Center;img=ui.Card(11,Art.B("645763"),initial);
+            }
+            img.Width=img.Height=extent;img.HorizontalAlignment=HorizontalAlignment.Center;img.VerticalAlignment=VerticalAlignment.Center;
+            img.Effect=Art.Shadow(4,1.5,.32,"06132B");
+            return img;
         }
         void Run(Tile tile)
         {
@@ -344,7 +378,7 @@ namespace Deck
         internal void YieldToBar(bool value)
         {
             if(value==yielding)return;yielding=value;
-            if(value){EndLens(true);StopHop(true);}
+            if(value){CancelReorder();EndLens(true);StopHop(true);}
             var from=Opacity;BeginAnimation(OpacityProperty,null);
             IsHitTestVisible=!value;Opacity=value?0:1;
             if(prefs.Animate)BeginAnimation(OpacityProperty,new DoubleAnimation(from,Opacity,TimeSpan.FromMilliseconds(value?90:150)){FillBehavior=FillBehavior.Stop});

@@ -76,7 +76,7 @@ namespace Deck
                 AddRow(rows,Screen,originallyHidden?"桌面图标保持隐藏":"隐藏所有桌面图标",
                     "关闭 Windows「显示桌面图标」，原文件路径不变。");
                 AddRow(rows,Groups,"从右侧樱花打开文件夹","保留已有分组，新文件夹均分到四组。");
-                AddRow(rows,Bar,"底栏第二格 · 快捷方式","复制桌面快捷方式，保留原件。登录后自动启动。");
+                AddRow(rows,Bar,"底栏 · 快捷方式","复制桌面快捷方式，保留原件。登录后自动启动。");
             }
             var sheet=ui.Card(15,Art.B(ui.Night?"480F182A":"BAFFFFFF"),rows);
             sheet.Margin=new Thickness(20,0,20,0);layout.Children.Add(sheet);

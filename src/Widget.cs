@@ -62,7 +62,7 @@ namespace Deck
             {
                 if(!live||started)return;
                 started=true;Tray();StartChecks();
-                Dock=new DockLayer(prefs,MainMenu,Warn,Close);
+                Dock=new DockLayer(prefs,DockMenu,Warn,Close);
                 Dock.StartWatching();RefreshLayers(true);
                 ReadStatus();
                 if(ReadIssue)tray.ShowBalloonTip(5000,"简桌 · 读取未完成",IssueText,Forms.ToolTipIcon.Warning);
@@ -322,7 +322,8 @@ namespace Deck
         }
         bool MenuOpen{get{return menu!=null&&menu.IsOpen;}}
         void NewMenu(){if(MenuOpen)menu.Close();menu=new Menu(ui);}
-        internal void MainMenu()
+        internal void MainMenu(){DockMenu(null);}
+        void DockMenu(Pin selected)
         {
             NewMenu();
             bool paused=session.Blocked||ManualChange.Pending||GroupCommit.Pending;
@@ -344,6 +345,7 @@ namespace Deck
             else menu.Primary("一键部署","收起桌面图标，整理文件夹",ShowSetup);
             if(session.OfferKeep)menu.Add("保留文件并停用部署…",OfferKeepFiles,true);
             if(ReadIssue)menu.Add("重新读取布局",delegate{RetryReads(true);},true);
+            if(selected!=null)menu.Add("从底栏移除",delegate{Safe(delegate{Dock.SetEntryHidden(selected,true);});},true);
             menu.Add("分组与入口…",delegate{Configure(0);},true);
             menu.Add("添加文件到分组…",SelectDestination);
             menu.Add("管理文件夹…",Manage);
@@ -356,6 +358,17 @@ namespace Deck
             menu.Add("外观设置   ›",Appearance,true);
             menu.Add("添加快捷方式…",PickLink);
             menu.Add("管理自选入口…",ManageUserPins);
+            if(Dock!=null)foreach(var entry in Dock.Order.Removed)
+            {
+                var pin=entry;
+                var name=pin.Name.Length>16?pin.Name.Substring(0,15)+"…":pin.Name;
+                menu.Add("加回底栏 · "+name,delegate{Safe(delegate{Dock.SetEntryHidden(pin,false);});});
+            }
+            if(Dock!=null&&Dock.Order.Custom)menu.Add("恢复底栏默认顺序",delegate{
+                if(MessageBox.Show(this,"恢复默认入口、任务栏应用和自选入口的排列顺序？已移除的入口仍不显示。",
+                    "恢复底栏默认顺序",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes)
+                    Safe(Dock.ResetOrder);
+            });
             menu.Add("刷新固定应用",delegate{Safe(delegate{RefreshLayers(true);});});
             if(!LaunchScope.Preview)
             {

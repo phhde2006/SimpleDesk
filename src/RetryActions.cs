@@ -14,14 +14,16 @@ namespace Deck
         DateTime retryAt;
         bool prompted,retryRequested,retrying;
         bool retryUndo,retryDisarm,retryKeep;
-        bool ReadIssue {get{return session.Blocked||UserPins.ReadFailed||library.Locked||personal.Locked;}}
-        bool CanRetry {get{return session.Retryable||UserPins.ReadFailed||library.Locked||personal.Locked;}}
+        bool DockReadFailed {get{return UserPins.ReadFailed||Dock!=null&&Dock.Order.ReadFailed;}}
+        bool ReadIssue {get{return session.Blocked||DockReadFailed||library.Locked||personal.Locked;}}
+        bool CanRetry {get{return session.Retryable||DockReadFailed||library.Locked||personal.Locked;}}
         string IssueText
         {
             get
             {
                 if(session.Blocked)return session.Warning;
                 if(UserPins.ReadFailed)return "自选入口暂时无法读取，已保留原存档。可在右键菜单重新读取布局。";
+                if(DockReadFailed)return "底栏顺序暂时无法读取，已保留原存档。可在右键菜单重新读取布局。";
                 return "部分收藏或设置暂时无法读取，已保留原件。可在右键菜单重新读取布局。";
             }
         }
@@ -62,7 +64,7 @@ namespace Deck
                 if(session.ShouldExit){Close();return;}
                 if(reload||library.Locked)library=new Library();
                 if(reload||personal.Locked){personal=Personal.Load();personal.ApplyNames();Fan.Updated();}
-                if(reload||!UserPins.ReadFailed)RefreshSetup();
+                if(reload||!DockReadFailed)RefreshSetup();
                 else RefreshLayers(true);
                 ReadStatus();
                 if(report&&ReadIssue)Warn(IssueText);

@@ -10,12 +10,12 @@ using System.Globalization;
 
 [assembly: AssemblyTitle("简桌")]
 [assembly: AssemblyProduct("简桌 · SimpleDesk")]
-[assembly: AssemblyInformationalVersion("1.0.5")]
+[assembly: AssemblyInformationalVersion("1.0.6")]
 // csc.exe does not infer the target from the installed runtime. Let Windows choose modern TLS.
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 [assembly: AssemblyDescription("Windows 桌面旋展目录与应用栏，保留项目原路径")]
-[assembly: AssemblyVersion("1.0.5.0")]
-[assembly: AssemblyFileVersion("1.0.5.0")]
+[assembly: AssemblyVersion("1.0.6.0")]
+[assembly: AssemblyFileVersion("1.0.6.0")]
 namespace Deck
 {
     internal sealed class Guard
