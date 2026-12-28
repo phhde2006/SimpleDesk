@@ -13,7 +13,7 @@ namespace Deck
     internal sealed partial class Widget
     {
         Personal personal=Personal.Load();
-        readonly Library library=new Library();
+        Library library=new Library();
 #if DECK_TESTS
         internal Library Book {get{return library;}}
 #endif
@@ -43,6 +43,7 @@ namespace Deck
             if(dialog)return;
             dialog=true;
             try{
+                session.EnsureWritable();
                 var settings=new PersonalWindow(personal,ui,focus){Owner=this};
                 if(settings.ShowDialog()==true){
                     bool pinChange=!Store.Same(personal.Favorite,settings.Result.Favorite)||!Store.Same(personal.Priority,settings.Result.Priority);
@@ -85,24 +86,18 @@ namespace Deck
         internal void Regroup(Entry e,int k)
         {
             if(k<1||k>4)throw new ArgumentOutOfRangeException("k");
+            session.EnsureWritable();
             if(e.Linked)library.Regroup(e,k);
-            else{e.Group=k;session.SaveGroups();}
+            else session.Regroup(new[]{e},k);
             Redraw(false);
         }
         internal void AddReferences(int k,string[] paths)
         {
             Safe(delegate{
-                var indexed=paths.Select(LocalRecord.Normalize).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-                var chosen=session.Entries.Where(item=>indexed.Contains(item.Path,StringComparer.OrdinalIgnoreCase)).ToArray();
-                if(chosen.Any(item=>!item.Valid()))throw new IOException("原目录已更改，请先到“管理文件夹”重新确认。");
-                int n=library.Add(indexed.Except(chosen.Select(item=>item.Path),StringComparer.OrdinalIgnoreCase),k,session.Entries);
-                if(chosen.Length>0){
-                    foreach(var item in chosen)item.Group=k;
-                    session.SaveGroups();
-                }
-                if(n==0&&chosen.Length==0)return;
+                int n=session.AddToGroup(k,paths,library);
+                if(n==0)return;
                 SetGroup(k);
-                count.Text="已归入 "+(n+chosen.Length)+" 项";
+                count.Text="已归入 "+n+" 项";
             });
         }
         void BindDropPanel(Border target,int k)

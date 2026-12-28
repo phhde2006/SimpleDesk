@@ -134,7 +134,15 @@ namespace Deck
                     if(dialog.ShowDialog(this)==true)path=dialog.FileName;
                 }
                 if(!String.IsNullOrEmpty(path)){
-                    if(k==1){var pin=Pins.Shortcut(path);if(pin==null||pin.Explorer)throw new IOException("请选择资源管理器以外的应用快捷方式。");}
+                    if(k==1)
+                    {
+                        var choice=UserPins.Inspect(path);
+                        if(choice.Pin==null)throw new IOException(choice.Issue+"。");
+                        if(choice.Pin.Explorer)throw new IOException("请选择资源管理器以外的应用快捷方式。");
+                        if(choice.Issue!=null && new UserPinWindow(ui,"优先应用目标待确认",
+                            "保留后，目标恢复可用时仍可通过原快捷方式启动。",new System.Collections.Generic.List<UserPins.Choice>{choice},true)
+                            {Owner=this}.ShowDialog()!=true)return;
+                    }
                     SetPath(k,LocalRecord.Normalize(path));error.Text="";
                 }
             }catch(Exception ex){error.Text=ex.Message;}

@@ -27,10 +27,11 @@ namespace Deck
             if(dialog)return;
             Safe(delegate{
                 bool active=SetupActive;
-                int folders=active?(session.Setup==null?0:session.Setup.Added(session.Entries)):
+                if(!active)session.EnsureWritable();
+                int folders=active?(session.Setup==null?-1:session.Setup.Added(session.Entries)):
                     Deployment.Collect(session,library).Count;
                 int links=active?0:DesktopLinks.Read(DesktopLinks.Desktop,DesktopLinks.Shared).Count;
-                bool hidden=session.Setup!=null?session.Setup.OriginallyHidden:!Deployment.NeedsRecovery&&Deployment.Hidden;
+                bool hidden=session.Setup!=null?session.Setup.OriginallyHidden:!active&&Deployment.Hidden;
                 var view=new DeployWindow(ui,active,folders,links,hidden,delegate{ApplySetup(active);}){Owner=this};
                 view.Closed+=delegate{setupWindow=null;};
                 setupWindow=view;
@@ -44,7 +45,7 @@ namespace Deck
                 if(undo!=SetupActive)throw new IOException("部署状态已变化，请重新打开菜单。");
                 try
                 {
-                    if(undo)Login.Undo(delegate{Deployment.Undo(session,true);});
+                    if(undo){UndoLayout(false,false);if(session.Blocked){Warn(session.Warning);return;}}
                     else
                     {
                         session.Warning=null;
@@ -53,7 +54,7 @@ namespace Deck
                         catch(Exception ex){throw new IOException("桌面已部署，开机自启动设置失败。可在右键菜单重试。",ex);}
                     }
                 }
-                finally{RefreshSetup();}
+                finally{if(!undo)RefreshSetup();}
                 if(tray!=null)
                 {
                     string title=undo?"简桌 · 已复原":session.Warning==null?"简桌 · 部署完成":"简桌 · 部分完成";
@@ -67,6 +68,11 @@ namespace Deck
         {
             Safe(delegate{
                 Login.Set(enable);
+                if(enable&&LoginLink.DisabledByWindows)
+                {
+                    Warn("已创建登录快捷方式。Windows 仍禁用了自启动，请在系统设置的“应用 → 启动”中开启简桌。");
+                    return;
+                }
                 if(tray!=null)tray.ShowBalloonTip(3500,"简桌",enable?
                     "已开启开机自启动，下次登录自动恢复本次布局。":"已关闭开机自启动，桌面布局和快捷方式仍会保存。",Forms.ToolTipIcon.Info);
             });

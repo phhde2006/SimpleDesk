@@ -178,14 +178,21 @@ namespace Deck
                 Notify(folder);
             }
         }
+        static string[] Receipt()
+        {
+            var v=LocalRecord.Read(Key);
+            if(v.Length!=6||v[0]!="badge-1"||!LocalRecord.LocalPath(v[1])||v[2].Length!=40||
+               (v[3]!="added"&&v[3]!="kept")||v[4].Length!=85||v[5].Length!=85)
+                throw new InvalidDataException("快捷方式图标恢复记录异常，已保留原件。");
+            return v;
+        }
+        internal static void ValidateReceipt(){lock(Gate){if(ManualFiles.Exists(Journal))Receipt();}}
         internal static void Undo(string folder)
         {
             lock(Gate)
             {
                 if(!File.Exists(Journal))return;
-                var v=LocalRecord.Read(Key);
-                if(v.Length!=6||v[0]!="badge-1"||v[2].Length!=40||(v[3]!="added"&&v[3]!="kept")||v[4].Length!=85||v[5].Length!=85)
-                    throw new InvalidDataException("快捷方式图标恢复记录异常，已保留原件。");
+                var v=Receipt();
                 folder=LocalRecord.Normalize(folder);
                 if(!Store.Same(v[1],folder))return;
                 if(OrdinaryDirectory(folder))

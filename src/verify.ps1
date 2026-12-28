@@ -78,6 +78,8 @@ try{
         $all=$deckWindow.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition)
         ($all | Where-Object {$_.Current.Name -eq '展开菜单' -and !$_.Current.IsOffscreen} | Measure-Object).Count -gt 0
     }
+    # Wait through the initial desktop layer adjustment before capturing the baseline.
+    Start-Sleep -Milliseconds 1150
     $outer=(Get-DeckWindow).Current.BoundingRectangle
     Invoke-DeckButton '展开菜单'
     Wait-DeckState {
@@ -88,6 +90,7 @@ try{
     $fan=(Get-DeckWindow).Current.BoundingRectangle
     "Menu widths $($outer.Width) -> $($fan.Width)"
     Assert-DeckCheck ($fan.Width -gt $outer.Width -and $outer.Width -lt 180) 'idle flower opens into a fan'
+    Start-Sleep -Milliseconds 320
     Invoke-DeckButton '课程'
     Wait-DeckState { (Get-DeckWindow).Current.BoundingRectangle.Width -gt $fan.Width }
     $inner=(Get-DeckWindow).Current.BoundingRectangle

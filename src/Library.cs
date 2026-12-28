@@ -15,23 +15,27 @@ namespace Deck
         {
             Store.Local(Store.Data);
             var path=Path.Combine(Store.Data,file);
-            if(File.Exists(path))File.Move(path,path+"."+Guid.NewGuid().ToString("N")+".bak");
+            if(ManualFiles.Exists(path))File.Move(path,path+"."+Guid.NewGuid().ToString("N")+".bak");
         }
         internal static string[] Read(string name)
         {
             string path=Path.Combine(Store.Data,name+".bin");
-            if(!File.Exists(path))return new string[0];
+            if(!ManualFiles.Exists(path))return new string[0];
             var data=ProtectedData.Unprotect(File.ReadAllBytes(path),Salt(name),DataProtectionScope.CurrentUser);
             return new UTF8Encoding(false,true).GetString(data).Split('\n');
         }
+        internal static byte[] Protect(string name,IEnumerable<string> lines)
+        {
+            return ProtectedData.Protect(Encoding.UTF8.GetBytes(String.Join("\n",lines)),Salt(name),DataProtectionScope.CurrentUser);
+        }
         internal static void Write(string name,IEnumerable<string> lines)
         {
-            Store.Local(Store.Data);
             string path=Path.Combine(Store.Data,name+".bin");
-            var blob=ProtectedData.Protect(Encoding.UTF8.GetBytes(String.Join("\n",lines)),Salt(name),DataProtectionScope.CurrentUser);
-            string tmp=Path.Combine(Store.Data,Guid.NewGuid().ToString("N")+".tmp");
-            using(var f=new FileStream(tmp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){f.Write(blob,0,blob.Length);f.Flush(true);}
-            if(File.Exists(path))File.Replace(tmp,path,null);else File.Move(tmp,path);
+            ManualFiles.Write(path,Protect(name,lines),ManualFiles.Exists(path));
+        }
+        internal static bool Damaged(Exception error)
+        {
+            return error is CryptographicException || error is InvalidDataException || error is DecoderFallbackException;
         }
         internal static bool LocalPath(string path)
         {
@@ -79,11 +83,18 @@ namespace Deck
             }
             catch{Items.Clear();Locked=true;}
         }
-        void Commit(List<Entry> next)
+        internal static readonly string Pathname=Path.Combine(Store.Data,Key+".bin");
+        internal byte[] Encode(List<Entry> next)
         {
             if(Locked)throw new IOException("收藏记录无法读取，已保留原记录。请使用原账户和安装位置。");
-            LocalRecord.Write(Key,new[]{Version}.Concat(next.Select(e=>e.Group+"\t"+(e.IsFile?"F":"D")+"\t"+e.Id+"\t"+e.Path)));
-            Items=next;
+            return LocalRecord.Protect(Key,new[]{Version}.Concat(next.Select(e=>e.Group+"\t"+(e.IsFile?"F":"D")+"\t"+e.Id+"\t"+e.Path)));
+        }
+        internal void Accept(List<Entry> next){Items=next;}
+        internal void Commit(List<Entry> next)
+        {
+            GroupCommit.RequireReady();
+            ManualFiles.Write(Pathname,Encode(next),ManualFiles.Exists(Pathname));
+            Accept(next);
         }
         internal static Entry Reference(string input,int group)
         {
@@ -104,8 +115,16 @@ namespace Deck
         }
         internal int Add(IEnumerable<string> paths,int group,List<Entry> managed)
         {
+            int count;
+            var next=Prepare(paths,group,managed,out count);
+            if(count>0)Commit(next);
+            return count;
+        }
+        internal List<Entry> Prepare(IEnumerable<string> paths,int group,List<Entry> managed,out int count)
+        {
             var batch=paths.Select(LocalRecord.Normalize).Distinct(StringComparer.OrdinalIgnoreCase).Select(p=>Reference(p,group)).ToArray();
-            if(batch.Length==0)return 0;
+            count=batch.Length;
+            if(count==0)return null;
             var taken=new HashSet<string>(managed.Select(e=>e.Path),StringComparer.OrdinalIgnoreCase);
             if(batch.Any(e=>taken.Contains(e.Path)))
                 throw new IOException("这批项目中已有受管理的桌面目录。请在原入口上右击调整分组，其他文件可单独添加。");
@@ -117,7 +136,7 @@ namespace Deck
                 if(indices.TryGetValue(e.Path,out index))next[index]=e;
                 else next.Add(e);
             }
-            Commit(next);return batch.Length;
+            return next;
         }
         internal void Regroup(Entry item,int group)
         {

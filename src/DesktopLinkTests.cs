@@ -26,7 +26,11 @@ namespace Deck
             var next=DesktopLinks.Picker("优先应用",desk,common);
             Check(next.InitialDirectory==cn&&next.Title=="优先应用"&&next.RestoreDirectory&&next.CheckFileExists&&
                 !next.DereferenceLinks&&!next.Multiselect&&next.Filter.EndsWith("|*.lnk"),
-                "reopen in the Chinese folder and preserve a single original .lnk for either picker");
+                "priority application remains single-select in the Chinese shortcuts folder");
+            var batch=DesktopLinks.Picker("添加",desk,common,multiselect:true);
+            Check(batch.InitialDirectory==cn&&batch.RestoreDirectory&&batch.CheckFileExists&&
+                !batch.DereferenceLinks&&batch.Multiselect&&batch.Filter.EndsWith("|*.lnk"),
+                "dock picker supports selecting multiple original .lnk files in one dialog");
             string blocked=Path.Combine(root,"同名文件测试");
             Directory.CreateDirectory(blocked);File.WriteAllText(Path.Combine(blocked,"快捷方式"),"sample");
             Check(DesktopLinks.Picker("添加",blocked,common).InitialDirectory==blocked,"skip an ordinary file with the shortcut folder name");

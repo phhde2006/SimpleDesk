@@ -135,7 +135,9 @@ namespace Deck
         {
             this.ui=ui;
             items=new StackPanel{Margin=new Thickness(5),MinWidth=171};
-            var card=ui.Card(14,ui.Fill,items);card.Effect=Art.Shadow(19,5,.24);
+            var viewport=new ScrollViewer{Content=items,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,MaxHeight=Math.Max(135,SystemParameters.WorkArea.Height-48)};
+            var card=ui.Card(14,ui.Fill,viewport);card.Effect=Art.Shadow(19,5,.24);
             card.Margin=new Thickness(16);
             popup=new Popup{AllowsTransparency=true,StaysOpen=false,Placement=PlacementMode.MousePoint,HorizontalOffset=-16,VerticalOffset=-15,Child=card};
             card.PreviewKeyDown+=delegate(object s,KeyEventArgs e){if(e.Key==Key.Escape){popup.IsOpen=false;e.Handled=true;}};

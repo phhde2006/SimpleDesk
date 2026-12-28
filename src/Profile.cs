@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -10,33 +10,37 @@ namespace Deck
 {
     internal static class Profile
     {
-        static readonly string Pathname=Path.Combine(Store.Data,"启动选择.bin");
+        internal static readonly string Pathname=Path.Combine(Store.Data,"启动选择.bin");
         static readonly byte[] Salt=Encoding.UTF8.GetBytes(Store.Key+".profile2");
         static string[] Read()
         {
-            if(!File.Exists(Pathname))return new string[0];
-            var raw=ProtectedData.Unprotect(File.ReadAllBytes(Pathname),Salt,DataProtectionScope.CurrentUser);
+            ManualChange.RequireReady();
+            var bytes=ManualFiles.Read(Pathname);
+            if(bytes==null)return new string[0];
+            var raw=ProtectedData.Unprotect(bytes,Salt,DataProtectionScope.CurrentUser);
             return Encoding.UTF8.GetString(raw).Split('\n');
         }
-        static void Write(string text)
+        static byte[] Protect(string text)
         {
-            Store.Local(Store.Data);
-            var bytes=ProtectedData.Protect(Encoding.UTF8.GetBytes(text),Salt,DataProtectionScope.CurrentUser);
-            var tmp=Path.Combine(Store.Data,Guid.NewGuid().ToString("N")+".tmp");
-            using(var f=new FileStream(tmp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){f.Write(bytes,0,bytes.Length);f.Flush(true);}
-            if(File.Exists(Pathname))File.Replace(tmp,Pathname,null);else File.Move(tmp,Pathname);
+            return ProtectedData.Protect(Encoding.UTF8.GetBytes(text),Salt,DataProtectionScope.CurrentUser);
+        }
+        internal static byte[] Encode(bool demo,List<Entry> entries,bool hidden)
+        {
+            if(demo)return Protect(hidden?"demo":"demo-links");
+            if(entries.Count==0)return Protect("links");
+            return Protect((hidden?"hidden":"links")+"\n"+String.Join("\n",entries.Select(e=>e.Id)));
         }
         internal static void Save(bool demo,List<Entry> entries,bool hidden)
         {
-            if(demo){Write(hidden?"demo":"demo-links");return;}
-            if(entries.Count==0){Write("links");return;}
-            Write((hidden?"hidden":"links")+"\n"+String.Join("\n",entries.Select(e=>e.Id)));
+            ManualChange.RequireReady();
+            ManualFiles.Write(Pathname,Encode(demo,entries,hidden),ManualFiles.Exists(Pathname));
         }
         internal static void Disarm()
         {
+            ManualChange.Recover();
             var lines=Read();
-            if(lines.Length>1 && lines[0]=="hidden"){lines[0]="links";Write(String.Join("\n",lines));}
-            else if(lines.Length==1 && lines[0]=="demo") Write("demo-links");
+            if(lines.Length>1 && lines[0]=="hidden"){lines[0]="links";ManualFiles.Write(Pathname,Protect(String.Join("\n",lines)),true);}
+            else if(lines.Length==1 && lines[0]=="demo") ManualFiles.Write(Pathname,Protect("demo-links"),true);
         }
         internal static bool Exists {get{return File.Exists(Pathname);}}
         internal static bool HasDemo()
@@ -90,9 +94,8 @@ namespace Deck
         internal void Save()
         {
             Store.Local(Store.Data);
-            var tmp=Path.Combine(Store.Data,Guid.NewGuid().ToString("N")+".tmp");
-            Store.Fresh(tmp,Material.ToString(CultureInfo.InvariantCulture)+"\r\n"+(NoDock?"off":"on")+"\r\n"+(Shape==FanShape.Folding?"C":Crescent?"B":"A")+"\r\n"+(Finish==DockFinish.Frosted?"frost":Borderless?"clear":"line")+"\r\n"+(Motion?"motion":"still"));
-            if(File.Exists(path))File.Replace(tmp,path,null);else File.Move(tmp,path);
+            string text=Material.ToString(CultureInfo.InvariantCulture)+"\r\n"+(NoDock?"off":"on")+"\r\n"+(Shape==FanShape.Folding?"C":Crescent?"B":"A")+"\r\n"+(Finish==DockFinish.Frosted?"frost":Borderless?"clear":"line")+"\r\n"+(Motion?"motion":"still");
+            ManualFiles.Write(path,Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(text)).ToArray(),ManualFiles.Exists(path));
         }
     }
 }

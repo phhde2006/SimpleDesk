@@ -14,16 +14,39 @@ namespace Deck
 {
     internal sealed class Pin
     {
-        internal string Name, Link, Target, AppId, Arguments, IconPath;
-        internal bool IsFolder, IsPmos, Manual, Priority, DesktopGroup;
+        internal string Name, Link, Target, AppId, Arguments, IconPath, WorkingDirectory, NamespaceTarget;
+        internal bool IsFolder, IsPmos, Manual, Priority, DesktopGroup, IdentityIncomplete;
         internal BitmapSource Image;
         internal static readonly string Shell=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe");
-        internal bool Explorer {get{return !IsFolder && (Store.Same(Path.GetFileName(Link),"File Explorer.lnk") || (Store.Same(Target,Shell) && String.IsNullOrWhiteSpace(Arguments)));}}
+        // The taskbar can pin the Explorer namespace object with no executable path.
+        // It is the same built-in slot regardless of the localized display name.
+        internal const string ExplorerNamespace="::{52205FD8-5DFB-447D-801A-D0B52F2E83E1}";
+        internal bool Explorer
+        {
+            get{return !IsFolder&&!IdentityIncomplete&&String.IsNullOrWhiteSpace(Arguments)&&
+                (Store.Same(Target,Shell)||Store.Same(NamespaceTarget,ExplorerNamespace));}
+        }
+        internal string TargetIssue
+        {
+            get
+            {
+                if(!String.IsNullOrEmpty(NamespaceTarget))return null;
+                if(String.IsNullOrWhiteSpace(Target))return "目标无法确认";
+                if(Target.StartsWith(@"\\"))return "网络目标未检查";
+                if(!Path.IsPathRooted(Target))return "目标无法确认";
+                return File.Exists(Target)||Directory.Exists(Target)?null:"目标离线或无法访问";
+            }
+        }
         internal bool Equivalent(Pin p)
         {
-            if(IsPmos && p.IsPmos || IsFolder && p.IsFolder || Explorer && p.Explorer)return true;
+            if(IsFolder && p.IsFolder || Explorer && p.Explorer)return true;
+            if(Link!=null && Store.Same(Link,p.Link))return true;
             if(AppId!=null||p.AppId!=null)return Store.Same(AppId,p.AppId);
-            return (Link!=null && Store.Same(Link,p.Link)) || (!String.IsNullOrEmpty(Target) && Store.Same(Target,p.Target) && String.Equals(Arguments??"",p.Arguments??"",StringComparison.Ordinal));
+            if(IdentityIncomplete||p.IdentityIncomplete)return false;
+            return ((!String.IsNullOrEmpty(Target) && Store.Same(Target,p.Target)) ||
+                    (!String.IsNullOrEmpty(NamespaceTarget) && Store.Same(NamespaceTarget,p.NamespaceTarget))) &&
+                   Store.Same(WorkingDirectory??"",p.WorkingDirectory??"") &&
+                   String.Equals(Arguments??"",p.Arguments??"",StringComparison.Ordinal);
         }
         internal ProcessStartInfo StartInfo()
         {
@@ -38,9 +61,25 @@ namespace Deck
             // ShellExecute the original link to preserve profile, flags and working directory.
             return new ProcessStartInfo(Link){UseShellExecute=true};
         }
-        internal IntPtr FindWindow()
+        // A process image alone cannot identify a profile. Leave ambiguous
+        // activations to the original link, including a plain shortcut sharing
+        // its executable with a configured one on a different page.
+        internal IntPtr WindowForClick(bool fresh,IEnumerable<Pin> items,Func<IntPtr> lookup)
         {
-            if(IsFolder || (!IsPmos && AppId==null && !Explorer && (String.IsNullOrWhiteSpace(Target)||Store.Same(Target,Shell)||!Target.EndsWith(".exe",StringComparison.OrdinalIgnoreCase))))return IntPtr.Zero;
+            if(fresh || IsFolder || IdentityIncomplete)return IntPtr.Zero;
+            if(Explorer||AppId!=null)return lookup();
+            if(String.IsNullOrWhiteSpace(Target)||!String.IsNullOrEmpty(Arguments))return IntPtr.Zero;
+            if(!String.IsNullOrEmpty(WorkingDirectory) && !Store.Same(WorkingDirectory,Path.GetDirectoryName(Target)))return IntPtr.Zero;
+            if(items!=null && items.Any(p=>p!=this && Store.Same(Target,p.Target) && !Equivalent(p)))return IntPtr.Zero;
+            return lookup();
+        }
+        internal IntPtr FindWindow(IEnumerable<Pin> items=null,bool fresh=false)
+        {
+            return WindowForClick(fresh,items,LookupWindow);
+        }
+        IntPtr LookupWindow()
+        {
+            if(!IsPmos && AppId==null && !Explorer && (Store.Same(Target,Shell)||!Target.EndsWith(".exe",StringComparison.OrdinalIgnoreCase)))return IntPtr.Zero;
             IntPtr result=IntPtr.Zero;
             Win.EnumWindows(delegate(IntPtr h,IntPtr l){
                 try
@@ -63,9 +102,9 @@ namespace Deck
             },IntPtr.Zero);
             return result;
         }
-        internal void Activate(bool newWindow)
+        internal void Activate(bool newWindow,IEnumerable<Pin> items=null)
         {
-            IntPtr found=newWindow?IntPtr.Zero:FindWindow();
+            IntPtr found=FindWindow(items,newWindow);
             if(found!=IntPtr.Zero)
             {
                 if(Win.IsIconic(found))Win.ShowWindowAsync(found,9);
@@ -75,7 +114,7 @@ namespace Deck
         }
     }
 
-    internal static class Pins
+    internal static partial class Pins
     {
         [ComImport,InterfaceType(ComInterfaceType.InterfaceIsIUnknown),Guid("BCC18B79-BA16-442F-80C4-8A59C30C463B")]
         interface ImageApi{[PreserveSig]int GetImage(System.Drawing.Size size,int flags,out IntPtr value);}
@@ -112,28 +151,18 @@ namespace Deck
             if(SHGetNameFromIDList(ptr,type,out value)<0||value==IntPtr.Zero)return "";
             try{return Marshal.PtrToStringUni(value);}finally{Marshal.FreeCoTaskMem(value);}
         }
-        internal static Pin Shortcut(string link)
+        internal static Pin Shortcut(string link,bool loadImage=true)
         {
             if(String.IsNullOrEmpty(link)||!Path.IsPathRooted(link)||link.StartsWith(@"\\")||!Store.Same(Path.GetExtension(link),".lnk")||!File.Exists(link))return null;
             var pin=new Pin{Name=Path.GetFileNameWithoutExtension(link),Link=link};
-            object obj=null,shortcut=null;
-            try
-            {
-                obj=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
-                shortcut=obj.GetType().InvokeMember("CreateShortcut",System.Reflection.BindingFlags.InvokeMethod,null,obj,new object[]{link});
-                Func<string,string> get=delegate(string s){return (string)shortcut.GetType().InvokeMember(s,System.Reflection.BindingFlags.GetProperty,null,shortcut,null);};
-                pin.Target=get("TargetPath");pin.Arguments=get("Arguments");
-                string loc=get("IconLocation")??"";
-                int cut=loc.LastIndexOf(',');
-                if(cut>0)loc=loc.Substring(0,cut);
-                pin.IconPath=Environment.ExpandEnvironmentVariables(loc.Trim(' ','"'));
-            }
-            catch{}finally{if(shortcut!=null)Marshal.ReleaseComObject(shortcut);if(obj!=null)Marshal.ReleaseComObject(obj);}
+            if(!ReadLink(pin))return null;
             if(Store.Same(pin.Name,"Project Memory OS") || Store.Same(pin.Name,"PMOS") && Store.Same(Path.GetFileName(pin.IconPath),"pmos.ico"))
             {
-                pin.Name="PMOS";pin.IsPmos=true;pin.Image=PlanetIcon();return pin;
+                pin.Name="PMOS";pin.IsPmos=true;if(loadImage)pin.Image=PlanetIcon();return pin;
             }
             if(pin.Explorer){pin.Name="文件资源管理器";pin.Target=Pin.Shell;}
+            // A batch needs identities only. Fetch artwork once when the dock refreshes.
+            if(!loadImage)return pin;
             if(pin.IconPath!=null && pin.IconPath.EndsWith(".ico",StringComparison.OrdinalIgnoreCase) && Path.IsPathRooted(pin.IconPath) && !pin.IconPath.StartsWith(@"\\"))
                 pin.Image=LoadIco(pin.IconPath);
             if(Store.Same(Path.GetFileName(pin.Target),"msedge.exe"))pin.Image=GetIcon(pin.Target)??pin.Image;

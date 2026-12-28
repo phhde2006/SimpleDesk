@@ -1,29 +1,27 @@
-# 简桌 · v1.0.3 交接
+# 简桌 · v1.0.5 交接
 
-快照 SD-1.0.3 · 2026-12-28 13:49 +08:00 · 分支 `main` · 功能提交 `b731263b3c9b7d8e87a9a77177566777d87cbb63` · 发布标签 `v1.0.3`。
+快照 SD-1.0.5 · 2026-12-28 15:52 +08:00 · 分支 `main` · 基线 `v1.0.3`（`2582a95`）· 发布标签 `v1.0.5`。
 
-## 当前目标
+[腾讯云直接下载](https://square-skunk-d0gab3zbhc73fea03-1558121591.tcloudbaseapp.com/simpledesk/SimpleDesk-v1.0.5-win-x64.zip)　·　[GitHub 下载](https://github.com/phhde2006/SimpleDesk/releases/download/v1.0.5/SimpleDesk-v1.0.5-win-x64.zip)　·　[校验清单](https://github.com/phhde2006/SimpleDesk/releases/download/v1.0.5/SHA256SUMS.txt)　·　[发行说明](https://github.com/phhde2006/SimpleDesk/releases/tag/v1.0.5)　·　[验证记录](docs/verification.md)　·　[待办](TODO.md)
 
-[默认下载 · 腾讯云](https://square-skunk-d0gab3zbhc73fea03-1558121591.tcloudbaseapp.com/simpledesk/SimpleDesk-v1.0.3-win-x64.zip)　·　[GitHub Release](https://github.com/phhde2006/SimpleDesk/releases/tag/v1.0.3)　·　[使用说明](README.md)　·　[验证记录](docs/verification.md)　·　[待办](TODO.md)
+## 本次交付
 
-全新账户首次自动部署，之后登录直接读回分组、底栏和快捷方式。保留用户原桌面路径、原件和显式复原选择。对照基线 [v1.0.2](https://github.com/phhde2006/SimpleDesk/blob/v1.0.2/HANDOFF.md) 的 `c5c1a5944bf42f9ece23c60e22792f329a259589`，可用 `git diff v1.0.2..v1.0.3` 复核。对外只提供通用程序和说明，用户原存档、两处安装备份、指纹清单和实机日志仅在本机。
+本版从 v1.0.3 升级，包含本地测试版 v1.0.4 的底栏多选。已处理审查 01–18 共 4 项高优先级和 14 项中优先级问题。可用 `git diff v1.0.3..v1.0.5` 复核。原有的腾讯云首选下载、GitHub 备用下载和同账户存档位置继续使用。
 
-## 本轮完成与复验
-
-| 变更 | 文件和依据 |
+| 范围 | 行为与检查入口 |
 | --- | --- |
-| 统一账户存档 | `src/AccountData.cs`、`src/Folders.cs`、`src/Program.cs` 将存档置于 `%LOCALAPPDATA%\SimpleDesk\本地数据`。从旧目录首次打开可自动迁移。验证迁移后原数据未动，第二路径唤起同一套进程。 |
-| 登录与撤销 | `src/Login.cs`、`src/Widget.cs`、`src/DeployActions.cs` 保存首次标记、开关与待复原操作。实机使用当前账户的启动链接重开，未弹部署框，关键记录校验值不变。 |
-| 底栏添加与持久化 | `src/DesktopLinks.cs`、`src/PersonalWindow.cs`、`src/PinChanges.cs`、`src/Pins.cs`、`src/Dock.cs` 优先打开实际快捷方式目录，保存手动入口并过滤过期刷新。真实 Windows 选择框和重开检查通过。 |
-| 物理目录和图标 | `src/Deployment.cs`、`src/ShortcutCopies.cs`、`src/FolderBadge.cs` 复用或创建快捷方式目录，复制本人和公共桌面的普通链接，面板按记录去重，使用内置叠页图。仅清理身份和内容均可确认的自建副本。原有的 `desktop.ini` 不覆盖。 |
-| 自动化检查 | `src/build.ps1`、`src/verify-login.ps1`、`src/verify.ps1` 与隔离测试。419 项功能、24 项登录和 10 项正式程序检查通过，均退出 0。具体范围和内存采样见[验证记录](docs/verification.md)。 |
+| 登录与读档 | `src/Program.cs`、`src/RetryActions.cs`、`src/Login.cs` 在同一主进程中重读临时被占用的记录。长期不可读时右击选择「重新读取布局」。关闭登录保留待复原意愿。 |
+| 目录与分组 | `src/Folders.cs`、`src/ManualChange.cs`、`src/GroupCommit.cs` 只重试未还原的原目录。手动切换和混合拖放可回滚，保存成功后才更新界面。 |
+| 自选入口 | `src/PinShell.cs`、`src/PinChanges.cs`、`src/UserPinWindow.cs` 校验链接、重读参数与工作目录。可在「管理自选入口」移除离线项。多配置调用所点链接。 |
+| 桌面副本 | `src/ShortcutCopies.cs`、`src/ShortcutFile.cs` 保留原件，分开记录个人和公共桌面的扫描结果。重试认原目录。处理已占用文件、同名副本、附加流和改名中断。 |
+| 复原 | `src/Deployment.cs`、`src/FolderBadge.cs` 先验记录，再清理可确认的自建副本。损坏时可明确选择「保留文件并停用部署」，备份记录并核对图标。 |
 
-## 使用与已知限制
+## 复验、限制与回退
 
-- **原位升级**　先退出 v1.0.2，备份原目录的「本地数据」，从资源管理器在相同账户、原程序所在目录首次打开新版。其他位置首次启动没有原路径线索。v1.0.3 起再换目录时共享同一份存档。不要把现有存档换成空目录，也不要在真实桌面运行旧的验证脚本。
-- **退出与复原**　「退出并还原」保留部署和自启动。「一键复原」关闭启动、撤销部署，后续手动打开不会再自动部署。手动关闭启动不会清除分组。若遇占用，解除占用后重试。恢复助手和 `--restore` 详见 [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md)。
-- **实际失败及重试**　打包宿主重定向 AppData 时曾出现「路径包含重定向，未处理」。保留检查，改用普通资源管理器启动后验证成功。详见 SD-46。界面测试曾过早点击扇区，已等待展开动效完成并核对列表宽度。
-- **下一步**　优先 SD-45，在独立账户真实注销、登录并复验。接着处理 SD-40 的真实图标可见场景、SD-35 的系统通知及其余多屏、拖放和应用窗口兼容性。当前未强制重启工作电脑，未在第二台实体机实测。
+- Windows 11 x64 共 581 项功能、44 项登录与复原、10 项正式程序检查通过。本机从既有启动项打开后界面、布局、快捷方式及当前账户记录均已核对。没有重启工作电脑或变更真实桌面的部署意愿。
+- 复验步骤见 [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md#构建与复验)。窗口测试要求桌面空闲，扇面会在失去焦点时自动收起。下一步为 SD-45 和 SD-40 的独立登录、真实重启与第二台电脑测试。低优先级项目见 SD-52 至 SD-57。
+- v1.0.3 起存档在 `%LOCALAPPDATA%\SimpleDesk\本地数据`。升级先「退出并还原」，保留用户数据，原位置替换程序。v1.0.2 及更早版本必须从旧程序所在目录首次启动新版。使用资源管理器启动，避免打包宿主将 AppData 重定向到专用缓存。
+- 新版可读旧的 `copies-1`。旧版不能完整处理新版复制和回滚记录，降级前请在新版本完成复原、退出并恢复可信备份。记录受当前账户保护，不可随安装包传播。
 
 ## 每次更新都要同步腾讯云和 GitHub
 
@@ -35,12 +33,30 @@
 4. 两端分别匿名下载，核对 HTTP 状态、ZIP 和 EXE 的 SHA-256。腾讯云用无参数 URL 读取[正式清单](https://square-skunk-d0gab3zbhc73fea03-1558121591.tcloudbaseapp.com/simpledesk/SHA256SUMS.txt)，留意 CDN 缓存。用旧版号和当前版号分别检查自动、腾讯云、GitHub，前者应发现安装包，后者不重复提醒。旧版若因 TLS 无法检查，直接从主页下载安装包。
 5. 如需撤回，先在用户侧用当前版本「一键复原」再退出。保留本地数据和原安装目录，恢复经核对的备份。发布侧如需切回旧版，须协调腾讯云清单、首页和 GitHub 最新正式版，避免两个渠道指向不同版本。旧版 ZIP 保留供回退使用。
 
-本次发行校验行如下。
+本次发行校验行为
 
 ```text
-a6231962cee3f6fb7231d9e185f5b7f8ab8cd0fe400b91bbcf8953c110fe332f  SimpleDesk-v1.0.3-win-x64.zip
+de623fe63928a36ba2a18cf7025ba465e48c674f900f28ca6a248e8665a96064  SimpleDesk-v1.0.5-win-x64.zip
 ```
 
-## 给下一位接手者
+## 上一公开版 v1.0.3
 
-先读 [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md) 的数据与恢复、构建与复验，在新建隔离目录执行三套检查。预期全部通过且真实桌面不变。再按 [TODO.md](TODO.md) 的 SD-45，在可注销的独立测试账户核对真实登录恢复、手动固定和一键复原。不要发布任何含个人数据的测试目录。
+快照 SD-1.0.3 · 2026-12-28 13:49 +08:00 · 分支 `main` · 功能提交 `b731263b3c9b7d8e87a9a77177566777d87cbb63` · 发布标签 `v1.0.3`。
+
+### 公开版目标
+
+[默认下载 · 腾讯云](https://square-skunk-d0gab3zbhc73fea03-1558121591.tcloudbaseapp.com/simpledesk/SimpleDesk-v1.0.3-win-x64.zip)　·　[GitHub Release](https://github.com/phhde2006/SimpleDesk/releases/tag/v1.0.3)　·　[使用说明](README.md)　·　[验证记录](docs/verification.md)　·　[待办](TODO.md)
+
+全新账户首次自动部署，之后登录直接读回分组、底栏和快捷方式。保留用户原桌面路径、原件和显式复原选择。对照基线 [v1.0.2](https://github.com/phhde2006/SimpleDesk/blob/v1.0.2/HANDOFF.md) 的 `c5c1a5944bf42f9ece23c60e22792f329a259589`，可用 `git diff v1.0.2..v1.0.3` 复核。对外只提供通用程序和说明，用户原存档、两处安装备份、指纹清单和实机日志仅在本机。
+
+### v1.0.3 完成与复验
+
+| 变更 | 文件和依据 |
+| --- | --- |
+| 统一账户存档 | `src/AccountData.cs`、`src/Folders.cs`、`src/Program.cs` 将存档置于 `%LOCALAPPDATA%\SimpleDesk\本地数据`。从旧目录首次打开可自动迁移。验证迁移后原数据未动，第二路径唤起同一套进程。 |
+| 登录与撤销 | `src/Login.cs`、`src/Widget.cs`、`src/DeployActions.cs` 保存首次标记、开关与待复原操作。实机使用当前账户的启动链接重开，未弹部署框，关键记录校验值不变。 |
+| 底栏添加与持久化 | `src/DesktopLinks.cs`、`src/PersonalWindow.cs`、`src/PinChanges.cs`、`src/Pins.cs`、`src/Dock.cs` 优先打开实际快捷方式目录，保存手动入口并过滤过期刷新。真实 Windows 选择框和重开检查通过。 |
+| 物理目录和图标 | `src/Deployment.cs`、`src/ShortcutCopies.cs`、`src/FolderBadge.cs` 复用或创建快捷方式目录，复制本人和公共桌面的普通链接，面板按记录去重，使用内置叠页图。仅清理身份和内容均可确认的自建副本。原有的 `desktop.ini` 不覆盖。 |
+| 自动化检查 | `src/build.ps1`、`src/verify-login.ps1`、`src/verify.ps1` 与隔离测试。419 项功能、24 项登录和 10 项正式程序检查通过，均退出 0。具体范围和内存采样见[验证记录](docs/verification.md)。 |
+
+旧版说明、测试与版本信息保存在历史提交中。后续工作以本页顶部快照和待办为准。

@@ -140,11 +140,14 @@ namespace Deck
                 }
             }
         }
-        internal void SetBits(uint bits)
+        internal bool SetBits(uint bits)
         {
             uint old=Read().Attr;
-            if((old & Mask)==bits) return;
+            if((old & Mask)==bits)return false;
             if(bits!=0 && bits!=Mask) throw new InvalidOperationException();
+            // We only ever set the pair together. A single bit is a later user change.
+            if(bits==0 && (old&Mask)!=Mask)return false;
+            if(bits==Mask && (old&Mask)!=0)throw new IOException("目录的隐藏或系统属性已更改。");
             var data=new Basic();
             // Leave timestamps alone and preserve other writable flags.
             data.Attr=(old & (1u|32u|256u|4096u|8192u)) | bits;
@@ -152,6 +155,7 @@ namespace Deck
             if(!SetFileInformationByHandle(handle,0,ref data,Marshal.SizeOf(typeof(Basic)))) throw new Win32Exception();
             if((Read().Attr & Mask)!=bits) throw new IOException("目录属性写入后校验失败。");
             try { SHChangeNotify(0x800, 5u|0x2000u, CurrentPath, IntPtr.Zero); } catch { }
+            return true;
         }
         public void Dispose() {handle.Dispose();}
     }
@@ -267,67 +271,87 @@ namespace Deck
                 Same(path,Account)||Account.StartsWith(path+"\\",StringComparison.OrdinalIgnoreCase);
         }
         // Recovery covers only immediate children with matching identities, protected for the current account.
-        internal static void Save(string text)
+        internal static void Save(string text,bool replace=false)
         {
             byte[] blob=ProtectedData.Protect(Encoding.UTF8.GetBytes(text),Encoding.UTF8.GetBytes(Key),DataProtectionScope.CurrentUser);
-            string tmp=Path.Combine(Data,Guid.NewGuid().ToString("N")+".tmp");
-            using(var f=new FileStream(tmp,FileMode.CreateNew,FileAccess.Write,FileShare.None))
-            {f.Write(blob,0,blob.Length); f.Flush(true);}
-            File.Move(tmp,Journal);
+            ManualFiles.Write(Journal,blob,replace);
         }
         internal static string Load()
         {
             return Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(Journal),Encoding.UTF8.GetBytes(Key),DataProtectionScope.CurrentUser));
         }
-        internal static void Recover()
+        internal static void Checkpoint(string source,List<string> pending)
         {
-            if(!File.Exists(Journal)) return;
-            string[] lines=Load().Split('\n');
-            if(lines.Length<2 || (lines[0]!="demo" && lines[0]!="desktop")) throw new IOException("恢复记录不能识别。");
-            string root=Root(lines[0]=="demo");
-            Local(root);
-            var failed=new List<string>();
-            foreach(var row in lines.Skip(1))
+            if(pending.Count==0)File.Delete(Journal);
+            else Save(source+"\n"+String.Join("\n",pending),true);
+        }
+        static bool RestoreFolder(string root,string id,string name)
+        {
+            string preferred=Child(root,name);
+            foreach(string p in new[]{preferred}.Concat(Directory.EnumerateDirectories(root)).Distinct(StringComparer.OrdinalIgnoreCase))
             {
-                string[] col=row.Split('\t');
-                if(col.Length!=2 || col[0].Length!=40) throw new IOException("恢复记录不完整。");
                 try
                 {
-                    string preferred=Child(root,col[1]);
-                    bool done=false;
-                    foreach(string p in new[]{preferred}.Concat(Directory.EnumerateDirectories(root)).Distinct(StringComparer.OrdinalIgnoreCase))
+                    using(var f=new Folder(p,false))
                     {
-                        try
-                        {
-                            using(var f=new Folder(p,false)) if(f.Id!=col[0]) continue;
-                            using(var f=new Folder(p,true))
-                            {
-                                if(f.Id!=col[0]) continue;
-                                f.SetBits(0); done=true;break;
-                            }
-                        } catch(Win32Exception){} catch(IOException){} catch(UnauthorizedAccessException){}
+                        if(f.Id!=id)continue;
+                        if(f.Original!=6)return true;
                     }
-                    if(!done) failed.Add(col[1]);
-                } catch(Exception){failed.Add(col[1]);}
+                    using(var f=new Folder(p,true))
+                    {
+                        if(f.Id!=id)continue;
+                        f.SetBits(0);return true;
+                    }
+                }catch(Win32Exception){}catch(IOException){}catch(UnauthorizedAccessException){}
             }
-            if(failed.Count>0)throw new IOException("未能安全恢复以下文件夹，已保留记录。请检查是否更名、移出或不可访问。\n"+String.Join("、",failed));
-            File.Delete(Journal);
+            return false;
+        }
+        internal static void Recover()
+        {
+            if(!ManualFiles.Exists(Journal))return;
+            string[] lines=Load().Split('\n');
+            if(lines.Length<2 || (lines[0]!="demo" && lines[0]!="desktop"))throw new IOException("恢复记录不能识别。");
+            string root=Root(lines[0]=="demo");
+            Local(root);
+            var pending=lines.Skip(1).ToList();
+            var seen=new HashSet<string>();
+            foreach(string row in pending)
+            {
+                string[] col=row.Split('\t');
+                if(col.Length!=2 || col[0].Length!=40 || !col[0].All(Uri.IsHexDigit) || !seen.Add(col[0]))
+                    throw new IOException("恢复记录不完整。");
+                Child(root,col[1]);
+            }
+            // Validate the full batch first. Persist progress before moving on to
+            // another identity so a retry never clears attributes on a completed row.
+            ManualFiles.CheckWritable(Journal);
+            foreach(string row in lines.Skip(1))
+            {
+                string[] col=row.Split('\t');
+                try{if(!RestoreFolder(root,col[0],col[1]))continue;}
+                catch(IOException){continue;}catch(UnauthorizedAccessException){continue;}
+                pending.Remove(row);
+                Checkpoint(lines[0],pending);
+            }
+            if(pending.Count>0)throw new IOException("以下文件夹仍待还原，请检查是否移出或不可访问。\n"+String.Join("、",pending.Select(row=>row.Substring(41))));
         }
     }
 
     internal sealed class Lease : IDisposable
     {
-        readonly List<Folder> handles=new List<Folder>();
+        List<Folder> handles=new List<Folder>();
+        List<string> rows=new List<string>();
+        string source;
         bool journal;
         internal bool Active {get{return journal;}}
         internal void Apply(bool demo,List<Entry> entries)
         {
-            if(journal || File.Exists(Store.Journal)) throw new IOException("请先还原上次的图标。");
+            if(journal || ManualFiles.Exists(Store.Journal)) throw new IOException("请先还原上次的图标。");
             if(entries.Count==0 || entries.Any(e=>e.Linked||e.IsFile)) throw new IOException("只能对已确认的桌面目录应用隐藏。");
             if(Store.SuperHidden) throw new IOException("当前系统会显示受保护的文件，暂时仅提供文件夹入口。");
             string root=Store.Root(demo);
             Store.Local(root);
-            var rows=new List<string>{demo?"demo":"desktop"};
+            source=demo?"demo":"desktop";
             try
             {
                 foreach(Entry e in entries)
@@ -340,24 +364,70 @@ namespace Deck
                     if(f.Id!=e.Id || f.Original!=0 || rows.Any(x=>x.StartsWith(f.Id+"\t"))) throw new IOException("目录身份或原始属性有变，请重新选择。\n"+e.Name);
                     rows.Add(f.Id+"\t"+e.Name);
                 }
-                Store.Save(String.Join("\n",rows));
+                Store.Save(source+"\n"+String.Join("\n",rows));
                 journal=true;
                 foreach(var f in handles) f.SetBits(6);
             }
             catch { Restore(); throw; }
         }
+        void Adopt(Lease next)
+        {
+            foreach(var f in handles)f.Dispose();
+            handles=next.handles;rows=next.rows;source=next.source;journal=next.journal;
+        }
+        internal void Switch(bool demo,List<Entry> entries,bool hide,Action commit)
+        {
+            // Keep the original handles until commit. A rollback by pathname
+            // would lose a renamed directory or act on its replacement.
+            var next=new Lease();
+            var released=new List<Folder>();
+            bool removed=false;
+            try
+            {
+                if(journal)
+                {
+                    ManualFiles.CheckWritable(Store.Journal);
+                    foreach(var f in handles)if(f.SetBits(0))released.Add(f);
+                    File.Delete(Store.Journal);removed=true;
+                }
+                if(hide)next.Apply(demo,entries);
+                commit();
+            }
+            catch
+            {
+                try{next.Restore();}
+                catch{Adopt(next);throw;} // Still owns pending handles and their journal.
+                if(removed)
+                {
+                    try{Store.Save(source+"\n"+String.Join("\n",rows));}
+                    catch{Adopt(next);throw;} // Never re-hide without a durable receipt.
+                }
+                Exception failure=null;
+                foreach(var f in released)
+                    try{f.SetBits(6);}catch(Exception e){failure=e;}
+                if(failure!=null)throw new IOException("部分目录未能重新隐藏，已保留恢复记录。",failure);
+                throw;
+            }
+            Adopt(next);
+        }
         internal void Restore()
         {
             if(journal)
             {
+                ManualFiles.CheckWritable(Store.Journal);
                 var errors=new List<string>();
-                foreach(var f in handles)
-                    try{f.SetBits(0);}catch(Exception e){errors.Add(e.Message);}
-                if(errors.Count>0) throw new IOException("部分图标暂未还原，已保留恢复记录。\n"+errors[0]);
-                File.Delete(Store.Journal); journal=false;
+                for(int i=handles.Count-1;i>=0;i--)
+                {
+                    try{handles[i].SetBits(0);}
+                    catch(Exception e){errors.Add(e.Message);continue;}
+                    handles[i].Dispose();handles.RemoveAt(i);rows.RemoveAt(i);
+                }
+                Store.Checkpoint(source,rows);
+                journal=rows.Count>0;
+                if(journal)throw new IOException("部分图标暂未还原，已保留恢复记录。\n"+errors[0]);
             }
             foreach(var f in handles) f.Dispose();
-            handles.Clear();
+            handles.Clear();rows.Clear();
         }
         public void Dispose(){Restore();}
     }

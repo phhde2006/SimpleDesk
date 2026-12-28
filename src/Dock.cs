@@ -256,7 +256,7 @@ namespace Deck
             BeginHop(tile);
             try{
                 if(tile.Pin.DesktopGroup&&!fresh){ShowDesktopLinks(tile);return;}
-                tile.Pin.Activate(fresh);
+                tile.Pin.Activate(fresh,Items);
             }
             catch(Exception ex){StopHop(true);warn(tile.Pin.Name+" 打开失败。\n"+ex.Message);}
         }

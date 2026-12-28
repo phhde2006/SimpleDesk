@@ -15,10 +15,43 @@ namespace Deck
     // Only explicitly picked links go here. This collection is independent of the folder lease.
     internal static class UserPins
     {
+        internal const int Limit=64;
+        internal sealed class Choice
+        {
+            internal readonly string Path,Issue;
+            internal readonly Pin Pin;
+            internal Choice(string path,string issue,Pin pin=null){Path=path;Issue=issue;Pin=pin;}
+        }
+        internal static Choice Inspect(string path)
+        {
+            if(!LocalRecord.LocalPath(path)||!Store.Same(Path.GetExtension(path),".lnk"))
+                return new Choice(path,"需要本机 .lnk 快捷方式");
+            if(!File.Exists(path))return new Choice(path,"快捷方式离线或无法访问");
+            var pin=Pins.Shortcut(path,false);
+            return pin==null?new Choice(path,"快捷方式损坏或无法读取"):new Choice(path,pin.TargetIssue,pin);
+        }
+        internal sealed class BatchResult
+        {
+            internal int Added,Duplicates,Unavailable,Offline,KeptOffline,OverLimit;
+            internal readonly List<Choice> Skipped=new List<Choice>();
+            internal string Summary()
+            {
+                var parts=new List<string>();
+                if(Added>0)parts.Add("已添加 "+Added+" 个快捷方式");
+                if(KeptOffline>0)parts.Add("其中 "+KeptOffline+" 个目标待确认");
+                if(Duplicates>0)parts.Add("已跳过 "+Duplicates+" 个重复项");
+                if(Unavailable>0)parts.Add(Unavailable+" 个不可用");
+                if(Offline>0)parts.Add(Offline+" 个目标离线或未确认，已跳过");
+                if(OverLimit>0)parts.Add("已达 "+Limit+" 个自选入口上限，另有 "+OverLimit+" 个未添加");
+                return String.Join("，",parts)+"。";
+            }
+        }
         static readonly string FileName=Path.Combine(Store.Data,"自选入口.bin");
         static readonly byte[] Salt=Encoding.UTF8.GetBytes(Store.Key+".apps");
         static readonly object gate=new object();
         static List<string> lastGood=new List<string>();
+        static volatile bool readFailed;
+        internal static bool ReadFailed {get{return readFailed;}}
         // The protected file stores the user's ordered choices, including offline links.
         // Only a missing record is empty. A failed read must never authorize an overwrite.
         static List<string> Read()
@@ -33,7 +66,7 @@ namespace Deck
             {
                 if(!LocalRecord.LocalPath(path)||!Store.Same(Path.GetExtension(path),".lnk"))throw new InvalidDataException();
                 if(seen.Add(path))paths.Add(path);
-                if(paths.Count>64)throw new InvalidDataException();
+                if(paths.Count>Limit)throw new InvalidDataException();
             }
             return paths;
         }
@@ -42,29 +75,84 @@ namespace Deck
         {
             lock(gate)
             {
-                try{lastGood=Read();}catch{ /* A transient read error must not clear an existing dock. */ }
+                try{lastGood=Read();readFailed=false;}
+                catch{readFailed=true;} // A cold cache can be empty even when choices exist.
                 return new List<string>(lastGood);
             }
         }
         internal static void Change(string path,bool remove)
         {
-            if(!remove&&(!LocalRecord.LocalPath(path)||Pins.Shortcut(path)==null))throw new IOException("请选择本机已有的 .lnk 快捷方式。");
+            if(remove)
+            {
+                Update(list=>list.RemoveAll(p=>Store.Same(p,path))!=0);
+                return;
+            }
+            var result=AddMany(new[]{path},null);
+            if(result.Unavailable!=0||result.Offline!=0)throw new IOException(result.Skipped[0].Issue+"。");
+            if(result.OverLimit!=0)throw new IOException(result.Summary());
+        }
+        // Keep the shell's order. A duplicate or missing item must not cancel later choices.
+        internal static BatchResult AddMany(IEnumerable<string> selected,IEnumerable<Pin> displayed,
+            Func<List<Choice>,bool> confirmOffline=null)
+        {
+            var result=new BatchResult();
+            var candidates=selected.Select(Inspect).ToList();
+            var offline=candidates.Where(c=>c.Pin!=null && c.Issue!=null).ToList();
+            // Never hold the record lock across a dialog. Read the current saved
+            // list and recheck any choices after the user has made a decision.
+            bool prompted=offline.Count>0 && confirmOffline!=null;
+            bool keep=prompted && confirmOffline(offline);
+            if(prompted)candidates=candidates.Select(c=>Inspect(c.Path)).ToList();
+            Update(delegate(List<string> paths){
+                var saved=new HashSet<string>(paths,StringComparer.OrdinalIgnoreCase);
+                var known=new List<Pin>();
+                // The dock may predate an external edit of a manual, priority or
+                // taskbar link. Use only live identities, even for visible items.
+                if(displayed!=null)foreach(var item in displayed)
+                {
+                    if(item==null || item.Manual || saved.Contains(item.Link))continue;
+                    var current=item.Link==null?item:Pins.Shortcut(item.Link,false);
+                    if(current!=null)known.Add(current);
+                }
+                foreach(string path in paths)
+                {
+                    var previous=Pins.Shortcut(path,false);
+                    if(previous!=null)known.Add(previous);
+                }
+                foreach(var choice in candidates)
+                {
+                    string path=choice.Path;
+                    var pin=choice.Pin;
+                    if(saved.Contains(path) || (pin!=null && known.Any(x=>x.Equivalent(pin))))
+                    {
+                        result.Duplicates++;result.Skipped.Add(new Choice(path,"重复入口"));continue;
+                    }
+                    if(pin==null){result.Unavailable++;result.Skipped.Add(choice);continue;}
+                    if(choice.Issue!=null && (!keep || !offline.Any(c=>Store.Same(c.Path,path) && Store.Same(c.Pin.Target,pin.Target))))
+                    {
+                        result.Offline++;result.Skipped.Add(choice);continue;
+                    }
+                    known.Add(pin);
+                    if(paths.Count>=Limit)
+                    {
+                        result.OverLimit++;result.Skipped.Add(new Choice(path,"自选入口已满"));continue;
+                    }
+                    if(choice.Issue!=null)result.KeptOffline++;
+                    paths.Add(path);saved.Add(path);result.Added++;
+                }
+                return result.Added>0;
+            });
+            return result;
+        }
+        static void Update(Func<List<string>,bool> edit)
+        {
             lock(gate)
             {
                 Store.Local(Store.Data);
                 List<string> list;
                 try{list=Read();}
                 catch(Exception ex){throw new IOException("无法读取自选入口，已保留原记录。请确认文件可用，并使用原 Windows 账户。",ex);}
-                if(remove)
-                {
-                    if(list.RemoveAll(p=>Store.Same(p,path))==0)return;
-                }
-                else
-                {
-                    if(list.Any(p=>Store.Same(p,path)))return;
-                    if(list.Count>=64)throw new IOException("已到 64 个自选入口，请先移除不再使用的入口。");
-                    list.Add(path);
-                }
+                if(!edit(list))return;
                 string tmp=Path.Combine(Store.Data,Guid.NewGuid().ToString("N")+".tmp");
                 var bytes=ProtectedData.Protect(Encoding.UTF8.GetBytes(String.Join("\n",list)),Salt,DataProtectionScope.CurrentUser);
                 var output=new FileStream(tmp,FileMode.CreateNew,FileAccess.Write,FileShare.None);
@@ -79,7 +167,7 @@ namespace Deck
                     try{if(File.Exists(FileName))File.Delete(tmp);}catch{}
                     throw;
                 }
-                lastGood=list;
+                lastGood=list;readFailed=false;
             }
         }
     }

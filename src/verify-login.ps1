@@ -105,6 +105,92 @@ function Test-LoginRestored {
       [IO.File]::Exists($link) -or [IO.Directory]::Exists($shortcuts))
 }
 
+# Exercise cold starts in this process-test build only. All fixture links
+# point to a non-action flag on this same isolated executable.
+function Get-LoginControl([string]$windowName,[string]$itemName) {
+    foreach($window in @(Get-LoginWindows)) {
+        if($window.Current.Name -ne $windowName -and !($windowName -eq '简桌 · 一键复原' -and $window.Current.Name -eq '简桌')){continue}
+        $condition=[Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty,$itemName)
+        $element=$window.FindFirst([Windows.Automation.TreeScope]::Descendants,$condition)
+        if($element -and $element.Current.ProcessId -eq $script:main.Id){return $element}
+    }
+}
+function Assert-PlanPreview([string]$caption) {
+    Invoke-LoginCommand $b '--setup'
+    $name='简桌 · 一键复原'
+    Wait-LoginState { $null -ne (Get-LoginControl $name $caption) }
+    Assert-LoginCheck ($null -eq (Get-LoginControl $name '将撤回 0 个文件夹入口')) $caption
+    $close=Get-LoginControl $name '关闭'
+    if(!$close -or $close.Current.ClassName -ne 'Button'){throw 'No owned close button'}
+    $close.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Wait-LoginState { $null -eq (Get-LoginControl $name $caption) }
+}
+function Test-FixtureButtons {
+    foreach($name in @('文件资源管理器','快捷方式')+$script:pinNames) {
+        $item=Get-LoginControl '简桌应用栏' $name
+        if(!$item -or $item.Current.ClassName -ne 'Button'){return $false}
+    }
+    return $true
+}
+function Test-LockedStarts {
+    $assembly=[Reflection.Assembly]::LoadFrom($a)
+    if($assembly.Location -ne $a -or $assembly.GetName().Name -cne 'VerifyDesktop'){throw 'Unexpected assembly'}
+    $flags=[Reflection.BindingFlags]'NonPublic,Static'
+    $scope=$assembly.GetType('Deck.LaunchScope')
+    if(!$scope.GetProperty('Isolated',$flags).GetValue($null,$null) -or
+       $scope.GetMethod('AccountDirectory',$flags).Invoke($null,[string[]]@([IO.Path]::GetDirectoryName($a))) -ne $account -or
+       $assembly.GetType('Deck.Store').GetField('Data',$flags).GetValue($null) -ne [IO.Path]::Combine($account,'本地数据')){throw 'Wrong account scope'}
+    $script:pinNames=@('ColdOne','ColdTwo','ColdThree')
+    $paths=@()
+    $dir=Join-Path $account '测试入口'
+    [void][IO.Directory]::CreateDirectory($dir)
+    $shell=New-Object -ComObject WScript.Shell
+    try {
+        foreach($n in $script:pinNames) {
+            $path=Join-Path $dir ($n+'.lnk')
+            $ln=$shell.CreateShortcut($path)
+            try {
+                $ln.TargetPath=$a
+                $ln.Arguments='--noninteractive-test-only-'+$n
+                $ln.WorkingDirectory=[IO.Path]::GetDirectoryName($a)
+                $ln.Save()
+                $paths+=$path
+            } finally {[void][Runtime.InteropServices.Marshal]::ReleaseComObject($ln)}
+        }
+    } finally {[void][Runtime.InteropServices.Marshal]::ReleaseComObject($shell)}
+    $pins=$assembly.GetType('Deck.UserPins')
+    $batch=New-Object 'object[]' 3
+    $batch[0]=[string[]]$paths
+    $null=$pins.GetMethod('AddMany',$flags).Invoke($null,$batch)
+    $file=Join-Path $account '本地数据\自选入口.bin'
+    $setting=Join-Path $account '本地数据\登录设置.bin'
+    $sha=(Get-FileHash -LiteralPath $file).Hash
+    $loginHash=(Get-FileHash -LiteralPath $setting).Hash
+    Assert-LoginCheck ($pins.GetMethod('Saved',$flags).Invoke($null,@()).Count -eq 3) '3 pins saved through AddMany'
+    foreach($fixture in @($file,$plan,$setting)) {
+        $held=[IO.File]::Open($fixture,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::None)
+        try {
+            Start-LoginInstance $a -Startup
+            $ids=@(Get-LoginProcess | Select-Object -ExpandProperty Id | Sort-Object)
+            if($fixture -eq $file) {
+                Assert-LoginCheck (!(Test-FixtureButtons) -and [IO.File]::Exists($hidden)) 'locked pins leave deployed layout intact'
+            } else {
+                Assert-LoginCheck (![IO.File]::Exists($hidden)) 'no deployment while plan or preference is unavailable'
+            }
+            if($fixture -eq $plan){Assert-PlanPreview '部署记录未读完，入口数量未知'}
+        } finally {$held.Dispose()}
+        Wait-LoginState {[IO.File]::Exists($hidden) -and (Test-FixtureButtons)}
+        Assert-LoginCheck ($sha -eq (Get-FileHash -LiteralPath $file).Hash -and
+            $saved -eq (Get-FileHash -LiteralPath $plan).Hash -and $loginHash -eq (Get-FileHash -LiteralPath $setting).Hash) 'auto-read all 3 pins and layout after unlock without rewriting any record'
+        Assert-PlanPreview '将撤回 4 个文件夹入口'
+        Invoke-LoginCommand $b '--startup'
+        Assert-QuietLogin
+        $current=@(Get-LoginProcess | Select-Object -ExpandProperty Id | Sort-Object)
+        Assert-LoginCheck ($current.Count -eq 2 -and !(Compare-Object $ids $current) -and (Test-FixtureButtons)) 'same widget and same guard after retry and duplicate login'
+        Invoke-LoginCommand $a '--exit'
+    }
+}
+
 "Sandbox $root"
 try {
     Start-LoginInstance $a
@@ -123,6 +209,7 @@ try {
     Assert-LoginCheck (![IO.File]::Exists($hidden) -and [IO.File]::Exists($plan) -and
         [IO.File]::Exists($link)) 'normal exit restores icons and keeps deployment and login'
 
+    Test-LockedStarts
     Start-LoginInstance $a -Startup
     Assert-LoginCheck ([IO.File]::GetCreationTimeUtc($copy) -eq $stamp -and
         ![IO.File]::Exists((Join-Path $shortcuts '稍后加入.url'))) 'login does not repeat the import'

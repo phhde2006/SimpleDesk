@@ -10,12 +10,12 @@ using System.Globalization;
 
 [assembly: AssemblyTitle("简桌")]
 [assembly: AssemblyProduct("简桌 · SimpleDesk")]
-[assembly: AssemblyInformationalVersion("1.0.3")]
+[assembly: AssemblyInformationalVersion("1.0.5")]
 // csc.exe does not infer the target from the installed runtime. Let Windows choose modern TLS.
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 [assembly: AssemblyDescription("Windows 桌面旋展目录与应用栏，保留项目原路径")]
-[assembly: AssemblyVersion("1.0.3.0")]
-[assembly: AssemblyFileVersion("1.0.3.0")]
+[assembly: AssemblyVersion("1.0.5.0")]
+[assembly: AssemblyFileVersion("1.0.5.0")]
 namespace Deck
 {
     internal sealed class Guard
@@ -67,41 +67,90 @@ namespace Deck
         }
     }
 
-    internal sealed class Session : IDisposable
+    internal sealed partial class Session : IDisposable
     {
         internal readonly Lease Lease=new Lease();
         internal Deployment Setup;
         Process guardian;
-        internal bool Demo=true; internal bool IsHidden {get{return Lease.Active;}}
-        internal System.Collections.Generic.List<Entry> Entries;
+        internal bool Demo; internal bool IsHidden {get{return Lease.Active;}}
+        internal System.Collections.Generic.List<Entry> Entries=new System.Collections.Generic.List<Entry>();
         internal string Warning;
+        readonly bool samples;
+        internal bool Quiet,JustDeployed,CanHide,Blocked,Retryable,ShouldExit,OfferKeep;
+        bool normalStart;
         internal Session(bool samples=false)
         {
+            this.samples=samples;
             Store.Prepare();
-            try{Deployment.ReleaseIcons();}finally{Store.Recover();}
+            try{PrepareLayout();}
+            catch(Exception error){Pause(error,Deployment.NeedsRecovery);}
+        }
+        internal static void RecoverChanges()
+        {
+            Store.Recover();
+            ManualChange.Recover();
+            GroupCommit.Recover();
+        }
+        void PrepareLayout()
+        {
+            try{Deployment.ReleaseIcons();}finally{RecoverChanges();}
             Demo=Profile.Exists?Profile.HasDemo():samples;
-            if(!Demo){Entries=new System.Collections.Generic.List<Entry>();return;}
+            Entries=new System.Collections.Generic.List<Entry>();
+            if(!Demo)return;
             Store.Seed();
             var all=Store.Scan(true);
             Entries=Choices.Selected(true,all);
             if(Entries.Count==0)Entries=all;
         }
-        internal bool Quiet,JustDeployed;
-        internal void Begin(bool normal=true,string recoveryIssue=null)
+        internal void Pause(Exception error,bool fromDeployment)
         {
+            Blocked=true;CanHide=false;
+            OfferKeep=fromDeployment&&LocalRecord.Damaged(error);
+            Retryable=!LocalRecord.Damaged(error)&&(error is IOException||error is UnauthorizedAccessException||
+                error is System.ComponentModel.Win32Exception||error is InvalidOperationException);
+            Warning=OfferKeep?"部署记录无法读取。可恢复备份后重试，或保留文件并停用部署。":
+                "已暂停写入，原存档保留。请在右键菜单重新读取布局。\n"+error.Message;
+        }
+        internal void Begin(bool normal=true)
+        {
+            normalStart=normal;
             try
             {
-                bool hide=Profile.Load(this); guardian=Guard.Start();
+                if(guardian==null)guardian=Guard.Start();
+                if(Blocked)return;
+                LoadLayout();
+            }
+            catch(Exception error){Pause(error,false);}
+        }
+        void LoadLayout()
+        {
+            bool deploying=false;
+            try
+            {
+                if(Login.UndoPending)
+                {
+                    deploying=true;
+                    Login.Undo(Deployment.UndoOffline);
+                    deploying=false;
+                }
+                if(Quiet&&(Login.Read()!="on"||LoginLink.DisabledByWindows)){ShouldExit=true;return;}
+                bool hide=Profile.Load(this);
+                if(guardian==null||guardian.HasExited)throw new IOException("恢复助手未就绪，请退出并重新打开简桌。");
                 CanHide=true;
-                if(recoveryIssue!=null){Warning=recoveryIssue;return;}
-                bool first=Login.FirstLaunch(normal&&!Demo&&!Quiet);
-                if(Deployment.Exists)Deployment.Begin(this,null,true,hide);
+                bool first=Login.FirstLaunch(normalStart&&!Demo&&!Quiet);
+                deploying=true;
+                if(ManualFiles.Exists(Deployment.PlanFile))Deployment.Begin(this,null,true,hide);
                 else if(first)
                 {
                     Deployment.Begin(this,new Library(),false,hide);
                     JustDeployed=true;
                 }
-                else if(hide)Lease.Apply(Demo,Entries);
+                else if(hide)
+                {
+                    // A failed attribute lease must not prevent opening the manager.
+                    try{Lease.Apply(Demo,Entries);}
+                    catch(Exception ex){if(Lease.Active||File.Exists(Store.Journal))throw;Warning=ex.Message;}
+                }
                 if(!Quiet&&!LaunchScope.Preview)
                 {
                     try
@@ -112,9 +161,31 @@ namespace Deck
                     catch(Exception ex){Warning="未能更新开机自启动。请在右键菜单重试。\n"+ex.Message;}
                 }
             }
-            catch(Exception ex){Warning=ex.Message;}
+            catch(Exception error){Pause(error,deploying);}
         }
-        internal bool CanHide;
+        internal void Retry()
+        {
+            if(!Blocked&&!ManualChange.Pending&&!GroupCommit.Pending)return;
+            try
+            {
+                if(Lease.Active)Lease.Restore();
+                Deployment.End(this,false);
+                Warning=null;Blocked=false;Retryable=false;OfferKeep=false;CanHide=false;
+                PrepareLayout();
+                Begin(normalStart);
+            }
+            catch(Exception error){Pause(error,Deployment.NeedsRecovery);}
+        }
+        internal void Restored()
+        {
+            Warning=null;OfferKeep=false;Blocked=false;Retryable=false;
+            CanHide=guardian!=null&&!guardian.HasExited;
+            if(Setup==null&&!Lease.Active)
+            {
+                try{PrepareLayout();Profile.Load(this);}
+                catch(Exception error){Pause(error,false);}
+            }
+        }
         internal bool LostGuard()
         {
             if(!CanHide || guardian==null || !guardian.HasExited)return false;
@@ -122,13 +193,9 @@ namespace Deck
             try{Deployment.ReleaseIcons();}finally{Lease.Restore();}
             return true;
         }
-        internal void SaveGroups()
-        {
-            if(Setup==null)Choices.Save(Demo,Entries);
-            else Setup.Save(Entries);
-        }
         internal void Change(bool demo,System.Collections.Generic.List<Entry> next,bool hide)
         {
+            EnsureWritable();
             if(next.Count==0 && (demo||hide))throw new InvalidOperationException("请至少选一个文件夹。");
             if(Setup!=null)
             {
@@ -136,15 +203,11 @@ namespace Deck
                 Setup.Save(next);Entries=next;return;
             }
             if(hide && (LostGuard() || !CanHide))throw new IOException("恢复助手未启动，请重新打开简桌。");
-            // Always restore the previous group before beginning a different one.
-            Lease.Restore();
-            if(hide) Lease.Apply(demo,next);
-            Entries=next;Demo=demo;
-            Choices.Save(Demo,Entries);Profile.Save(Demo,Entries,hide);
+            ManualChange.Commit(this,demo,next,hide);
         }
         public void Dispose()
         {
-            try{Deployment.ReleaseIcons();Deployment.UsingDock=false;}
+            try{if(!Blocked)Deployment.ReleaseIcons();Deployment.UsingDock=false;}
             finally{Lease.Dispose();if(guardian!=null){guardian.Dispose();guardian=null;}}
         }
     }
@@ -185,7 +248,12 @@ namespace Deck
                 int attempts=0;
                 while(!Take(instance,attempts==0?0:100))
                 {
-                    if(login)return 0;
+                    if(login)
+                    {
+                        try{using(var e=EventWaitHandle.OpenExisting(Guard.LockName+".retry"))e.Set();}
+                        catch(WaitHandleCannotBeOpenedException){}
+                        return 0;
+                    }
                     try
                     {
                         using(var e=EventWaitHandle.OpenExisting(Guard.LockName+(quit?".quit":recover?".restore":setup?".setup":".show")))e.Set();
@@ -201,35 +269,34 @@ namespace Deck
                     if(login)WaitForDesktop();
                     if(recover)
                     {
-                        try{Login.Undo(Deployment.UndoOffline,true);}
+                        try
+                        {
+                            Session.RecoverChanges();
+                            Login.Undo(Deployment.UndoOffline,true);
+                        }
+                        catch(Exception ex)
+                        {
+                            if(!LocalRecord.Damaged(ex))throw;
+                            throw new IOException("记录异常，已保留文件。请正常打开简桌，在右键菜单核对后选择保留文件并停用部署。",ex);
+                        }
                         finally{try{Deployment.ReleaseIcons();}finally{Store.Recover();}}
                         return 0;
-                    }
-                    string recoveryIssue=null;
-                    try
-                    {
-                        if(Login.UndoPending)Login.Undo(Deployment.UndoOffline);
-                        if(login&&Login.Read()!="on")return 0;
-                    }
-                    catch(Exception ex)
-                    {
-                        try{Deployment.ReleaseIcons();}finally{Store.Recover();}
-                        if(login)return 1;
-                        recoveryIssue="已暂停自动部署。请在右键菜单复原或重新设置开机自启动。\n"+ex.Message;
                     }
                     using(var quitEvent=new EventWaitHandle(false,EventResetMode.AutoReset,Guard.LockName+".quit")) using(var show=new EventWaitHandle(false,EventResetMode.AutoReset,Guard.LockName+".show"))
                     using(var restore=new EventWaitHandle(false,EventResetMode.AutoReset,Guard.LockName+".restore"))
                     using(var setupEvent=new EventWaitHandle(false,EventResetMode.AutoReset,Guard.LockName+".setup"))
+                    using(var retryEvent=new EventWaitHandle(false,EventResetMode.AutoReset,Guard.LockName+".retry"))
                     using(var session=new Session(samples))
                     {
                         var app=new Application{ShutdownMode=ShutdownMode.OnMainWindowClose};
                         session.Quiet=login;
-                        session.Begin(!login&&!samples&&!setup,recoveryIssue);
+                        session.Begin(!login&&!samples&&!setup);
+                        if(session.ShouldExit)return 0;
 
                         var w=new Widget(session,true); app.MainWindow=w;
                         if(setup)w.RequestSetup=true;
                         var events=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(240)};
-                        events.Tick+=delegate {if(quitEvent.WaitOne(0)){w.Close();return;}if(show.WaitOne(0)) w.Summon(); if(restore.WaitOne(0))w.Restore();if(setupEvent.WaitOne(0))w.ShowSetup();w.CheckDesktop();};
+                        events.Tick+=delegate {if(quitEvent.WaitOne(0)){w.Close();return;}if(retryEvent.WaitOne(0))w.RequestRetry();if(show.WaitOne(0)) w.Summon(); if(restore.WaitOne(0))w.Restore();if(setupEvent.WaitOne(0))w.ShowSetup();w.CheckDesktop();};
                         events.Start();
                         app.SessionEnding+=delegate {try{session.Dispose();}catch{}};
                         app.DispatcherUnhandledException+=delegate(object sender,DispatcherUnhandledExceptionEventArgs e)

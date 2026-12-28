@@ -37,7 +37,7 @@ namespace Deck
             header.Children.Add(branch);
             var intro=new StackPanel{VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(25,5,0,0)};
             intro.Children.Add(ui.Label(Title,24,ui.Ink,true));
-            var counts=ui.Label(active?"将撤回 "+folders+" 个文件夹入口":
+            var counts=ui.Label(active?(folders<0?"部署记录未读完，入口数量未知":"将撤回 "+folders+" 个文件夹入口"):
                 folders+" 个桌面文件夹 · "+links+" 个快捷方式",15,ui.Accent,true);
             counts.Measure(new Size(Double.PositiveInfinity,Double.PositiveInfinity));
             if(counts.DesiredSize.Width>265){
@@ -68,7 +68,7 @@ namespace Deck
 
             var rows=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
             if(active){
-                AddRow(rows,Screen,originallyHidden?"桌面图标保持隐藏":"重新显示桌面图标",
+                AddRow(rows,Screen,folders<0?"核对原桌面图标设置":originallyHidden?"桌面图标保持隐藏":"重新显示桌面图标",
                     "恢复部署前的 Windows 设置，原文件仍在原处。");
                 AddRow(rows,Groups,"保留已有分组和收藏","只移除本次部署时新增的入口，保留原文件夹。");
                 AddRow(rows,Bar,"恢复底栏，关闭开机自启动","保留手动添加的快捷方式，下次打开不再自动部署。");

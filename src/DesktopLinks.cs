@@ -37,18 +37,18 @@ namespace Deck
             catch(IOException){}catch(UnauthorizedAccessException){}catch(System.Security.SecurityException){}
             return false;
         }
-        internal static Microsoft.Win32.OpenFileDialog Picker(string title)
+        internal static Microsoft.Win32.OpenFileDialog Picker(string title,bool multiselect=false)
         {
-            return Picker(title,Desktop,Shared);
+            return Picker(title,Desktop,Shared,multiselect);
         }
-        internal static Microsoft.Win32.OpenFileDialog Picker(string title,string desktop,string shared)
+        internal static Microsoft.Win32.OpenFileDialog Picker(string title,string desktop,string shared,bool multiselect=false)
         {
             string start=LocalRecord.LocalPath(desktop)?ShortcutFolders(desktop).FirstOrDefault(CanBrowse):null;
             if(start==null)start=new[]{desktop,shared}.FirstOrDefault(CanBrowse);
             if(start==null)throw new DirectoryNotFoundException("无法访问桌面，请检查桌面目录和读取权限。");
             // WPF passes InitialDirectory to IFileDialog.SetFolder, overriding the last visited location.
             return new Microsoft.Win32.OpenFileDialog{Title=title,Filter="Windows 快捷方式 (*.lnk)|*.lnk",
-                InitialDirectory=start,RestoreDirectory=true,DereferenceLinks=false,CheckFileExists=true,Multiselect=false};
+                InitialDirectory=start,RestoreDirectory=true,DereferenceLinks=false,CheckFileExists=true,Multiselect=multiselect};
         }
         internal static Pin Slot(string favorite,string desktop,string shared)
         {
@@ -72,6 +72,20 @@ namespace Deck
             string ext=Path.GetExtension(path);
             return Store.Same(ext,".lnk")||Store.Same(ext,".url");
         }
+        static bool VisibleLink(string path)
+        {
+            return IsLink(path)&&LocalRecord.LocalPath(path)&&
+                (File.GetAttributes(path)&(FileAttributes.Directory|FileAttributes.Hidden|FileAttributes.System|FileAttributes.ReparsePoint))==0;
+        }
+        internal static string[] Snapshot(string root)
+        {
+            // Deployment commits a whole source at once. Unlike a best-effort panel read,
+            // failed enumeration or missing metadata must leave this root pending.
+            Store.Local(root);
+            using(var held=new Folder(root,false,false,true))
+                return Directory.EnumerateFiles(root,"*",SearchOption.TopDirectoryOnly).Where(VisibleLink)
+                    .OrderBy(path=>Path.GetFileNameWithoutExtension(path),StringComparer.CurrentCultureIgnoreCase).ToArray();
+        }
         internal static List<Pin> Read(string desktop,string shared)
         {
             var seen=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -87,9 +101,7 @@ namespace Deck
                     {
                         try
                         {
-                            if(!IsLink(path)||!LocalRecord.LocalPath(path)||!seen.Add(path))continue;
-                            var flags=File.GetAttributes(path);
-                            if((flags&(FileAttributes.Directory|FileAttributes.Hidden|FileAttributes.System|FileAttributes.ReparsePoint))!=0)continue;
+                            if(!VisibleLink(path)||!seen.Add(path))continue;
                             links.Add(new Pin{Name=Path.GetFileNameWithoutExtension(path),Link=path});
                         }
                         catch(IOException){}catch(UnauthorizedAccessException){}

@@ -50,7 +50,7 @@ namespace Deck
             live=realWindow;session=model;
             if(live)prefs.Load();
             personal.ApplyNames();
-            if(library.Locked || personal.Locked)session.Warning="部分本地记录无法读取。已保留原件，请检查 Windows 账户和安装位置。";
+            if(!session.Blocked&&(library.Locked || personal.Locked))session.Warning="部分本地记录无法读取。已保留原件，请检查 Windows 账户和安装位置。";
             Content=scene;screen=SystemParameters.WorkArea;
             Fan=new FanView(prefs,ToggleWheel,delegate(int k){if(k==group)HideList();else SetGroup(k);},HideList,Fit);
             Fan.Connect(GroupMenu,AddReferences);
@@ -64,7 +64,9 @@ namespace Deck
                 started=true;Tray();StartChecks();
                 Dock=new DockLayer(prefs,MainMenu,Warn,Close);
                 Dock.StartWatching();RefreshLayers(true);
-                if(!session.Quiet&&session.Warning!=null)tray.ShowBalloonTip(5000,"简桌",session.Warning,Forms.ToolTipIcon.Info);
+                ReadStatus();
+                if(ReadIssue)tray.ShowBalloonTip(5000,"简桌 · 读取未完成",IssueText,Forms.ToolTipIcon.Warning);
+                else if(!session.Quiet&&session.Warning!=null)tray.ShowBalloonTip(5000,"简桌",session.Warning,Forms.ToolTipIcon.Info);
                 else if(session.JustDeployed)tray.ShowBalloonTip(5000,"简桌 · 已自动部署",
                     "已收纳 "+session.Entries.Count+" 个文件夹，原件仍在原处。右击樱花可一键复原或关闭开机自启动。",Forms.ToolTipIcon.Info);
                 CheckDesktop();
@@ -76,7 +78,12 @@ namespace Deck
             Closing+=delegate(object o,System.ComponentModel.CancelEventArgs e)
             {
                 if(closing)return;
-                try{Deployment.ReleaseIcons();session.Lease.Restore();}
+                try
+                {
+                    try{Deployment.ReleaseIcons();}
+                    catch{if(!session.Blocked)throw;}
+                    session.Lease.Restore();
+                }
                 catch(Exception ex){e.Cancel=true;Warn(ex.Message);return;}
                 closing=true;updateTimer.Stop();
                 if(setupWindow!=null)setupWindow.Close();
@@ -129,6 +136,8 @@ namespace Deck
                 tray.ShowBalloonTip(3500,"简桌","恢复助手已停止，图标已还原。重新打开程序可继续收纳。",Forms.ToolTipIcon.Info);
             }
             if(dialog||MenuOpen||Fan.ReceivingDrop||setupWindow!=null)return;
+            PollReads();
+            if(closing)return;
             IntPtr current=Win.GetForegroundWindow();
             if(current==IntPtr.Zero)return;
             if(current==Win.Handle(this)||current==Win.Handle(Dock)||Dock.IsShortcutWindow(current)){foreground=IntPtr.Zero;desktopSettling=0;return;}
@@ -316,8 +325,25 @@ namespace Deck
         internal void MainMenu()
         {
             NewMenu();
+            bool paused=session.Blocked||ManualChange.Pending||GroupCommit.Pending;
+            if(paused)
+            {
+                menu.Primary("重新读取布局","写入已暂停，原存档保留",delegate{RetryReads(true);});
+                menu.Add("查看恢复详情…",delegate{Warn(session.Warning??"上次保存未完成，请重新读取布局。");});
+                if(SetupActive)menu.Add("一键复原",ShowSetup);
+                if(session.OfferKeep)menu.Add("保留文件并停用部署…",OfferKeepFiles,true);
+                if(!LaunchScope.Preview)
+                {
+                    try{if(Login.UndoPending||LoginLink.Enabled)menu.Add("关闭开机自启动",delegate{ChangeLogin(false);});}
+                    catch(Exception){}
+                }
+                menu.Add("打开桌面目录",delegate{Safe(delegate{OpenFolder(Store.Root(false));});});
+                menu.Line();menu.Add("退出并还原",Close);menu.Show();return;
+            }
             if(SetupActive)menu.Primary("一键复原","恢复部署前的桌面和分组",ShowSetup);
             else menu.Primary("一键部署","收起桌面图标，整理文件夹",ShowSetup);
+            if(session.OfferKeep)menu.Add("保留文件并停用部署…",OfferKeepFiles,true);
+            if(ReadIssue)menu.Add("重新读取布局",delegate{RetryReads(true);},true);
             menu.Add("分组与入口…",delegate{Configure(0);},true);
             menu.Add("添加文件到分组…",SelectDestination);
             menu.Add("管理文件夹…",Manage);
@@ -329,11 +355,22 @@ namespace Deck
             menu.Line();
             menu.Add("外观设置   ›",Appearance,true);
             menu.Add("添加快捷方式…",PickLink);
+            menu.Add("管理自选入口…",ManageUserPins);
             menu.Add("刷新固定应用",delegate{Safe(delegate{RefreshLayers(true);});});
             if(!LaunchScope.Preview)
             {
-                bool enabled=LoginLink.Enabled;
-                menu.Add(enabled?"关闭开机自启动":"开启开机自启动",delegate{ChangeLogin(!enabled);});
+                try
+                {
+                    bool configured=LoginLink.Configured;
+                    if(LoginLink.DisabledByWindows)
+                    {
+                        menu.Add("Windows 已禁用自启动…",delegate{Warn("请在 Windows 设置的“应用 → 启动”中开启简桌。程序不会替你更改系统禁用状态。");});
+                        if(configured)menu.Add("移除登录快捷方式",delegate{ChangeLogin(false);});
+                        else menu.Add("创建登录快捷方式",delegate{ChangeLogin(true);});
+                    }
+                    else menu.Add(configured?"关闭开机自启动":"开启开机自启动",delegate{ChangeLogin(!configured);});
+                }
+                catch(Exception){menu.Add("登录设置暂不可读…",delegate{Warn("登录设置或启动项正在使用，保留原来的设置。请稍后重新打开菜单。");});}
             }
             menu.Line();menu.Add(CheckTitle(newer,updateBusy),delegate{BuildUpdateMenu().Show();},newer!=null);
             menu.Add("退出并还原",Close);menu.Show();
@@ -344,14 +381,11 @@ namespace Deck
             dialog=true;
             try
             {
-                var file=DesktopLinks.Picker("选择要显示在应用栏的快捷方式");
-                if(file.ShowDialog(this)==true)
-                {
-                    var test=Pins.Shortcut(file.FileName);
-                    if(test==null)throw new IOException("请选择一个本机 .lnk 快捷方式。");
-                    if(Dock!=null && Dock.Items.Any(x=>x.Equivalent(test))){Warn("应用栏中已经有这个入口。");return;}
-                    UserPins.Change(file.FileName,false);RefreshLayers(true);
-                }
+                var file=DesktopLinks.Picker("选择要显示在应用栏的快捷方式（可多选）",multiselect:true);
+                if(file.ShowDialog(this)!=true)return;
+                string[] selected=file.FileNames;
+                if(selected.Length==0)return;
+                AddUserPins(selected);
             }catch(Exception ex){Warn(ex.Message);}finally{dialog=false;}
         }
         internal void SelectStyle(FanShape shape)
@@ -382,14 +416,20 @@ namespace Deck
         }
         internal void SetLook(int m,bool off)
         {
-            prefs.Material=m;
-            if(session.Setup==null)prefs.NoDock=off;
-            else if(session.Setup.DockOff!=off)
-            {
-                session.Setup.DockOff=off;
-                Safe(session.SaveGroups);
-            }
-            Redraw(false);RefreshLayers(false);if(live)Safe(prefs.Save);
+            Safe(delegate{
+                session.EnsureWritable();
+                if(session.Setup!=null&&session.Setup.DockOff!=off)session.Setup.Save(session.Entries,off);
+                int originalMaterial=prefs.Material;
+                bool originalOff=prefs.NoDock;
+                prefs.Material=m;
+                if(session.Setup==null)prefs.NoDock=off;
+                if(live&&(m!=originalMaterial||prefs.NoDock!=originalOff))
+                {
+                    try{prefs.Save();}
+                    catch{prefs.Material=originalMaterial;prefs.NoDock=originalOff;throw;}
+                }
+                Redraw(false);RefreshLayers(false);
+            });
         }
         void ItemMenu(Entry entry)
         {
@@ -406,7 +446,7 @@ namespace Deck
                 if(g!=entry.Group)menu.Add("归到“"+Store.Groups[i]+"”",delegate{Safe(delegate{Regroup(entry,g);});});
             }
             if(entry.Linked){
-                menu.Line();menu.Add("移除入口，保留原件",delegate{Safe(delegate{library.Forget(entry);Redraw(false);});});
+                menu.Line();menu.Add("移除入口，保留原件",delegate{Safe(delegate{session.EnsureWritable();library.Forget(entry);Redraw(false);});});
             }
             menu.Show();
         }
@@ -430,16 +470,14 @@ namespace Deck
                 Collapse();
             });
         }
-        internal void Restore(){Safe(delegate{
-            try{Login.Undo(delegate{Deployment.Undo(session,false);},true);}
-            finally{session.Lease.Restore();RefreshSetup();}
-        });}
+        internal void Restore(){Safe(delegate{UndoLayout(true,false);});}
         void Manage()
         {
             if(dialog)return;
             dialog=true;
             try
             {
+                session.EnsureWritable();
                 var manager=new Manager(session,ui){Owner=this};
                 if(manager.ShowDialog()==true){group=previous;Fan.ShowFan(true,false);}
                 Redraw(false);Activate();

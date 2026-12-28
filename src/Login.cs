@@ -51,13 +51,40 @@ namespace Deck
         internal static string Target()
         {
             var file=Pathname;
-            if(!File.Exists(file))return null;
-            if((File.GetAttributes(file)&FileAttributes.ReparsePoint)!=0)return null;
+            if(!ManualFiles.Exists(file))return null;
+            // WScript can report an empty link for a sharing violation.
+            using(new FileStream(file,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete)){}
             return Access(file,null);
         }
+#if DECK_TESTS
+        internal static bool SimulatedDisabled;
+#endif
+        internal static bool DisabledByWindows
+        {
+            get
+            {
+#if DECK_TESTS
+                return SimulatedDisabled;
+#else
+                if(LaunchScope.Isolated)return false;
+                // Read the current user's decision only. Never change Windows' approval flags.
+                try
+                {
+                    var value=Microsoft.Win32.Registry.GetValue(
+                        @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder",
+                        Path.GetFileName(Pathname),null) as byte[];
+                    return value!=null&&value.Length>0&&(value[0]==3||value[0]==7);
+                }
+                catch(System.Security.SecurityException){return false;}
+                catch(UnauthorizedAccessException){return false;}
+                catch(IOException){return false;}
+#endif
+            }
+        }
+        internal static bool Configured {get{return Login.Read()=="on"&&Store.Same(Target(),Executable);}}
         internal static bool Enabled
         {
-            get{try{return Target()!=null;}catch{return false;}}
+            get{try{return Configured&&!DisabledByWindows;}catch{return false;}}
         }
         internal static void Enable()
         {
@@ -91,7 +118,7 @@ namespace Deck
         {
             var v=LocalRecord.Read(Key);
             if(v.Length==0)return "";
-            if(v.Length!=2||v[0]!="login-1"||!new[]{"manual","on","off","undo","undo-off","restore","restore-off"}.Contains(v[1]))
+            if(v.Length!=2||v[0]!="login-1"||!new[]{"manual","on","off","undo","undo-off","restore","restore-off","keep","keep-off"}.Contains(v[1]))
                 throw new InvalidDataException("登录设置无法读取，已保留原存档。");
             return v[1];
         }
@@ -119,9 +146,16 @@ namespace Deck
         internal static void Set(bool enabled)
         {
             if(LaunchScope.Preview)throw new IOException("体验模式不会修改开机自启动。");
-            ForExplicitChange();
-            if(enabled){LoginLink.Enable();Save("on");}
-            else{LoginLink.Disable();Save("off");}
+            string previous=Read();
+            if(Pending(previous)&&enabled)throw new IOException("复原尚未完成，请先完成复原，再开启自启动。");
+            string desired=Pending(previous)?previous.Split('-')[0]+"-off":enabled?"on":"off";
+            string path=Path.Combine(Store.Data,Key+".bin");
+            byte[] old=ManualFiles.Read(path),next=LocalRecord.Protect(Key,new[]{"login-1",desired});
+            // Commit the preference first. A blocked preference must not create
+            // an orphan shortcut. Preserve the original bytes if the link fails.
+            ManualChange.Replace(path,old,next);
+            try{if(enabled)LoginLink.Enable();else LoginLink.Disable();}
+            catch{ManualChange.Replace(path,next,old);throw;}
         }
         internal static void AfterDeployment()
         {
@@ -131,7 +165,10 @@ namespace Deck
         }
         internal static void Reconcile()
         {
-            if(LaunchScope.Preview||Read()!="on")return;
+            if(LaunchScope.Preview)return;
+            string state=Read();
+            if(state=="off"||state=="manual"){LoginLink.Disable();return;}
+            if(state!="on")return;
             string original=LoginLink.Target();
             // Respect a shortcut explicitly removed outside SimpleDesk.
             if(original==null){Save("off");return;}
@@ -142,22 +179,30 @@ namespace Deck
             if(old.ProductName=="简桌 · SimpleDesk"&&Version.TryParse(old.ProductVersion,out version)&&version<ReleaseCheck.Current)
                 LoginLink.Enable();
         }
-        internal static bool UndoPending
+        static bool Pending(string s)
         {
-            get{string s=Read();return s.StartsWith("undo",StringComparison.Ordinal)||s.StartsWith("restore",StringComparison.Ordinal);}
+            return s.StartsWith("undo",StringComparison.Ordinal)||s.StartsWith("restore",StringComparison.Ordinal)||
+                s.StartsWith("keep",StringComparison.Ordinal);
         }
-        internal static void Undo(Action undoDeployment,bool disarm=false)
+        internal static bool UndoPending {get{return Pending(Read());}}
+        internal static void Undo(Action undoDeployment,bool disarm=false,bool keep=false)
         {
-            if(LaunchScope.Preview){undoDeployment();if(disarm)Profile.Disarm();return;}
+            if(LaunchScope.Preview){if(keep)Deployment.KeepFiles();else undoDeployment();if(disarm||keep)Profile.Disarm();return;}
             string before=ForExplicitChange();
             bool optedOut=before=="off"||before.EndsWith("-off",StringComparison.Ordinal);
-            disarm|=before.StartsWith("restore",StringComparison.Ordinal);
-            Save((disarm?"restore":"undo")+(optedOut?"-off":""));
-            try{undoDeployment();}
-            finally{if(disarm)Profile.Disarm();}
-            // Even a locked link must not reapply the deployment on the next login.
-            try{LoginLink.Disable();}
-            finally{Save(optedOut?"off":"manual");}
+            keep|=before.StartsWith("keep",StringComparison.Ordinal);
+            disarm|=keep||before.StartsWith("restore",StringComparison.Ordinal);
+            string intent=(keep?"keep":disarm?"restore":"undo")+(optedOut?"-off":"");
+            if(before!=intent)Save(intent);
+            // A pending intent always wins over resuming the layout. Detach the
+            // login link even if icon restoration or receipt validation fails.
+            try
+            {
+                try{if(keep)Deployment.KeepFiles();else undoDeployment();}
+                finally{if(disarm)Profile.Disarm();}
+            }
+            finally{LoginLink.Disable();}
+            Save(optedOut?"off":"manual");
         }
     }
 }
