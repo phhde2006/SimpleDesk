@@ -17,35 +17,70 @@ namespace Deck
     {
         static readonly string FileName=Path.Combine(Store.Data,"自选入口.bin");
         static readonly byte[] Salt=Encoding.UTF8.GetBytes(Store.Key+".apps");
+        static readonly object gate=new object();
+        static List<string> lastGood=new List<string>();
+        // The protected file stores the user's ordered choices, including offline links.
+        // Only a missing record is empty. A failed read must never authorize an overwrite.
+        static List<string> Read()
+        {
+            byte[] bytes;
+            try{bytes=File.ReadAllBytes(FileName);}
+            catch(FileNotFoundException){return new List<string>();}
+            var plain=ProtectedData.Unprotect(bytes,Salt,DataProtectionScope.CurrentUser);
+            var paths=new List<string>();
+            var seen=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach(string path in new UTF8Encoding(false,true).GetString(plain).Split(new[]{'\n'},StringSplitOptions.RemoveEmptyEntries))
+            {
+                if(!LocalRecord.LocalPath(path)||!Store.Same(Path.GetExtension(path),".lnk"))throw new InvalidDataException();
+                if(seen.Add(path))paths.Add(path);
+                if(paths.Count>64)throw new InvalidDataException();
+            }
+            return paths;
+        }
+        internal static List<string> Saved(){lock(gate)return Read();}
         internal static List<string> List()
         {
-            try
+            lock(gate)
             {
-                if(File.Exists(FileName))
-                {
-                    byte[] blob=ProtectedData.Unprotect(File.ReadAllBytes(FileName),Salt,DataProtectionScope.CurrentUser);
-                    return Encoding.UTF8.GetString(blob).Split(new[]{'\n'},StringSplitOptions.RemoveEmptyEntries)
-                        .Where(s=>Path.IsPathRooted(s)&&!s.StartsWith(@"\\")&&Store.Same(".lnk",Path.GetExtension(s))).Take(64).ToList();
-                }
-            }catch{}
-            return new List<string>();
+                try{lastGood=Read();}catch{ /* A transient read error must not clear an existing dock. */ }
+                return new List<string>(lastGood);
+            }
         }
         internal static void Change(string path,bool remove)
         {
-            var list=List();
-            if(remove)list.RemoveAll(p=>Store.Same(p,path));
-            else
+            if(!remove&&(!LocalRecord.LocalPath(path)||Pins.Shortcut(path)==null))throw new IOException("请选择本机已有的 .lnk 快捷方式。");
+            lock(gate)
             {
-                if(Pins.Shortcut(path)==null)throw new IOException("请选择本机已有的 .lnk 快捷方式。");
-                if(list.Any(p=>Store.Same(p,path)))return;
-                if(list.Count>=64)throw new IOException("已到 64 个自选入口，请先移除不再使用的入口。");
-                list.Add(path);
+                Store.Local(Store.Data);
+                List<string> list;
+                try{list=Read();}
+                catch(Exception ex){throw new IOException("无法读取自选入口，已保留原记录。请确认文件可用，并使用原 Windows 账户。",ex);}
+                if(remove)
+                {
+                    if(list.RemoveAll(p=>Store.Same(p,path))==0)return;
+                }
+                else
+                {
+                    if(list.Any(p=>Store.Same(p,path)))return;
+                    if(list.Count>=64)throw new IOException("已到 64 个自选入口，请先移除不再使用的入口。");
+                    list.Add(path);
+                }
+                string tmp=Path.Combine(Store.Data,Guid.NewGuid().ToString("N")+".tmp");
+                var bytes=ProtectedData.Protect(Encoding.UTF8.GetBytes(String.Join("\n",list)),Salt,DataProtectionScope.CurrentUser);
+                var output=new FileStream(tmp,FileMode.CreateNew,FileAccess.Write,FileShare.None);
+                try
+                {
+                    using(output){output.Write(bytes,0,bytes.Length);output.Flush(true);}
+                    if(File.Exists(FileName))File.Replace(tmp,FileName,null);else File.Move(tmp,FileName);
+                }
+                catch
+                {
+                    // Only discard this attempt's temporary file when the original is still there.
+                    try{if(File.Exists(FileName))File.Delete(tmp);}catch{}
+                    throw;
+                }
+                lastGood=list;
             }
-            Store.Local(Store.Data);
-            string tmp=Path.Combine(Store.Data,Guid.NewGuid().ToString("N")+".tmp");
-            var bytes=ProtectedData.Protect(Encoding.UTF8.GetBytes(String.Join("\n",list)),Salt,DataProtectionScope.CurrentUser);
-            using(var f=new FileStream(tmp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){f.Write(bytes,0,bytes.Length);f.Flush(true);}
-            if(File.Exists(FileName))File.Replace(tmp,FileName,null);else File.Move(tmp,FileName);
         }
     }
 
@@ -90,10 +125,12 @@ namespace Deck
             catch{if(watcher!=null)watcher.Dispose();}
         }
         void FileEvent(object sender,FileSystemEventArgs e){Request();}
+        // A synchronous refresh supersedes any snapshot still being read or posted.
+        internal void Invalidate(){Interlocked.Increment(ref serial);}
         internal void Request()
         {
             if(disposed)return;
-            Interlocked.Increment(ref serial);
+            Invalidate();
             try{files.Set();}catch(ObjectDisposedException){}
         }
         void Listen(ref RegistryKey key)
@@ -126,7 +163,7 @@ namespace Deck
                 {
                     int i=WaitHandle.WaitAny(signals,pending?420:BandArmed?Timeout.Infinite:30000);
                     if(i==0||disposed)break;
-                    if(i==1){Listen(ref key);Interlocked.Increment(ref serial);pending=true;}
+                    if(i==1){Listen(ref key);Invalidate();pending=true;}
                     else if(i==2)pending=true;
                     else if(pending)
                     {

@@ -7,8 +7,7 @@ using System.Runtime.InteropServices;
 
 namespace Deck
 {
-    // Only the extra view and its settings are written. The user's original profile,
-    // desktop groups, personal favourites and file collection remain independently usable.
+    // The profile, personal favourites and collection remain independent of deployment.
     internal sealed class Deployment
     {
         const string PlanKey="一键部署", IconKey="桌面图标恢复";
@@ -22,6 +21,7 @@ namespace Deck
         readonly List<Entry> original;
         readonly bool originalDemo,originalLease;
         readonly HashSet<string> initial;
+        readonly List<string> unavailable=new List<string>();
         internal Deployment(Session session,bool hide)
         {
             original=session.Entries;originalDemo=session.Demo;originalLease=hide;
@@ -37,8 +37,14 @@ namespace Deck
             SimulatedHidden=value;
         }
 #else
-        internal static bool Hidden {get{return DesktopIcons.Hidden;}}
-        static void ChangeIcons(bool value){DesktopIcons.SetHidden(value);}
+        static string TestIcons {get{return Path.Combine(Store.Account,"图标隐藏.txt");}}
+        internal static bool Hidden {get{return LaunchScope.Isolated?File.Exists(TestIcons):DesktopIcons.Hidden;}}
+        static void ChangeIcons(bool value)
+        {
+            if(!LaunchScope.Isolated){DesktopIcons.SetHidden(value);return;}
+            if(value&&!File.Exists(TestIcons))Store.Fresh(TestIcons,"1");
+            else if(!value&&File.Exists(TestIcons))File.Delete(TestIcons);
+        }
 #endif
         internal static void ReleaseIcons()
         {
@@ -73,6 +79,18 @@ namespace Deck
                 throw new IOException("无法创建桌面“快捷方式”文件夹。请检查同名文件或写入权限。",new Win32Exception(error));
             }
             Created=Identity(ShortcutFolder);
+        }
+        void PopulateShortcuts(Session session)
+        {
+            // Resume the v1.0.2 layout in place. Do this once, even for an empty desktop.
+            if(ShortcutCopies.Complete)return;
+            string folder=new[]{ShortcutFolder,Store.Child(Desktop,"Shortcuts")}.FirstOrDefault(Directory.Exists);
+            if(folder==null||(Created!=""&&Identity(folder)!=Created))return;
+            Store.Local(folder);
+            try{FolderBadge.Apply(folder);}
+            catch(Exception){session.Warning="无法设置快捷方式文件夹图标，原有文件已保留。";}
+            int skipped=ShortcutCopies.Apply(Desktop,DesktopLinks.Shared,folder);
+            if(skipped>0)session.Warning=skipped+" 个快捷方式暂时无法复制，下次打开时会重试。可从底栏第二格访问原件。";
         }
         static void RemoveOwnFolder(string root,string created)
         {
@@ -110,7 +128,9 @@ namespace Deck
         internal void Save(List<Entry> entries)
         {
             var head=new[]{"setup-1",RootId,OriginallyHidden?"hidden":"shown",Created,DockOff?"off":"on"};
-            LocalRecord.Write(PlanKey,head.Concat(entries.Select(e=>e.Id+" "+e.Group+" "+e.Style)));
+            var current=new HashSet<string>(entries.Select(e=>e.Id));
+            LocalRecord.Write(PlanKey,head.Concat(entries.Select(e=>e.Id+" "+e.Group+" "+e.Style))
+                .Concat(unavailable.Where(line=>!current.Contains(line.Substring(0,40)))));
         }
         static string[] Read()
         {
@@ -120,17 +140,19 @@ namespace Deck
                 throw new IOException("无法读取部署记录，请保留原位置和本地数据。");
             return v;
         }
-        static List<Entry> LoadItems(string[] values)
+        List<Entry> LoadItems(string[] values)
         {
             var available=Store.Scan(false).ToDictionary(e=>e.Id);
             var items=new List<Entry>();
+            var seen=new HashSet<string>();
             foreach(var item in values.Skip(5))
             {
                 var fields=item.Split(' ');int g,k;
                 if(fields.Length!=3||fields[0].Length!=40||!Int32.TryParse(fields[1],out g)||g<1||g>4||
                    !Int32.TryParse(fields[2],out k)||k<0||k>=12)throw new IOException("部署的分组记录无效。");
                 Entry entry;
-                if(!available.TryGetValue(fields[0],out entry))continue;
+                if(!seen.Add(fields[0]))throw new IOException("部署记录包含重复入口，已保留原存档。");
+                if(!available.TryGetValue(fields[0],out entry)){unavailable.Add(item);continue;}
                 entry.Group=g;entry.Style=k;items.Add(entry);available.Remove(entry.Id);
             }
             return items;
@@ -152,7 +174,7 @@ namespace Deck
                     var v=Read();
                     if(v[1]!=d.RootId)throw new IOException("桌面位置已更换。请先一键复原，核对新桌面后再部署。");
                     d.OriginallyHidden=v[2]=="hidden";d.Created=v[3];d.DockOff=v[4]=="off";
-                    items=LoadItems(v);
+                    items=d.LoadItems(v);
                     if(items.Count!=v.Length-5)s.Warning="部分部署入口已移动或不可访问，已跳过。";
                 }
                 else
@@ -164,6 +186,8 @@ namespace Deck
                 }
                 HideIcons();
                 s.Entries=items;s.Demo=false;s.Setup=d;UsingDock=true;
+                try{d.PopulateShortcuts(s);}
+                catch(Exception){s.Warning="快捷方式文件夹暂时不可写，桌面原件和部署记录已保留。";}
             }
             catch
             {
@@ -180,6 +204,37 @@ namespace Deck
                 throw;
             }
         }
+        internal static void UndoShortcuts(string desktop,string rootId,string created)
+        {
+            // A redirected desktop may have changed since setup. Only revisit a path
+            // if both its protected receipt and the original desktop identity agree.
+            var roots=new HashSet<string>(StringComparer.OrdinalIgnoreCase){desktop};
+            var keys=new[]{"快捷方式副本","快捷方式图标"};
+            foreach(var key in keys)
+            {
+                var rows=LocalRecord.Read(key);
+                if(rows.Length<2||!LocalRecord.LocalPath(rows[1]))continue;
+                string previous=Path.GetDirectoryName(rows[1]);
+                if(!LocalRecord.LocalPath(previous)||roots.Contains(previous))continue;
+                try{Store.Local(previous);if(Identity(previous)==rootId)roots.Add(previous);}
+                catch(Win32Exception){}catch(IOException){}catch(UnauthorizedAccessException){}
+            }
+            foreach(string root in roots)
+            {
+                foreach(string folder in new[]{Store.Child(root,"快捷方式"),Store.Child(root,"Shortcuts")})
+                {
+                    ShortcutCopies.Undo(root,DesktopLinks.Shared,folder);
+                    FolderBadge.Undo(folder);
+                }
+                if(created!=""&&!Store.Same(root,desktop))
+                {
+                    try{Folder.RemoveIfEmpty(Store.Child(root,"快捷方式"),created);}
+                    catch(Win32Exception){}catch(IOException){}catch(UnauthorizedAccessException){}
+                }
+            }
+            // Inaccessible old paths must neither be modified nor block a new setup.
+            foreach(var key in keys)LocalRecord.Archive(key+".bin");
+        }
         internal static void UndoOffline()
         {
             if(!Exists){ReleaseIcons();return;}
@@ -189,6 +244,7 @@ namespace Deck
             // changed the switch between launches. A regular exit uses the session marker.
             ChangeIcons(v[2]=="hidden");
             if(NeedsRecovery)File.Delete(IconFile);
+            UndoShortcuts(Desktop,v[1],v[3]);
             File.Delete(PlanFile);
             RemoveOwnFolder(v[1],v[3]);
         }

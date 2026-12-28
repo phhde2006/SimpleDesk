@@ -6,19 +6,49 @@ using System.Linq;
 
 namespace Deck
 {
-    // A view of existing links. No staging folder, link copies, registry writes or background scans.
+    // Enumerate on demand. Deployment handles the one-time copy separately.
     internal static class DesktopLinks
     {
-        internal static string Desktop { get { return Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory); } }
-        internal static string Shared { get { return Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory); } }
+        internal static string Desktop { get { return Store.Root(false); } }
+        internal static string Shared { get { return LaunchScope.Isolated?"":Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory); } }
+        static IEnumerable<string> ShortcutFolders(string desktop)
+        {
+            yield return Path.Combine(desktop,"快捷方式");
+            yield return Path.Combine(desktop,"Shortcuts");
+        }
         static IEnumerable<string> Sources(string desktop,string shared)
         {
             foreach(var root in new[]{desktop,shared}.Where(LocalRecord.LocalPath).Distinct(StringComparer.OrdinalIgnoreCase))
             {
                 yield return root;
-                yield return Path.Combine(root,"快捷方式");
-                yield return Path.Combine(root,"Shortcuts");
+                foreach(string folder in ShortcutFolders(root))yield return folder;
             }
+        }
+        static bool CanBrowse(string path)
+        {
+            if(!LocalRecord.LocalPath(path)||Store.Same(path.TrimEnd('\\'),Pins.Dir)||!Directory.Exists(path))return false;
+            try
+            {
+                if((File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0)return false;
+                // Probe list access even for an empty folder. Directory.Exists alone cannot verify it.
+                Directory.EnumerateFileSystemEntries(path).Any();
+                return true;
+            }
+            catch(IOException){}catch(UnauthorizedAccessException){}catch(System.Security.SecurityException){}
+            return false;
+        }
+        internal static Microsoft.Win32.OpenFileDialog Picker(string title)
+        {
+            return Picker(title,Desktop,Shared);
+        }
+        internal static Microsoft.Win32.OpenFileDialog Picker(string title,string desktop,string shared)
+        {
+            string start=LocalRecord.LocalPath(desktop)?ShortcutFolders(desktop).FirstOrDefault(CanBrowse):null;
+            if(start==null)start=new[]{desktop,shared}.FirstOrDefault(CanBrowse);
+            if(start==null)throw new DirectoryNotFoundException("无法访问桌面，请检查桌面目录和读取权限。");
+            // WPF passes InitialDirectory to IFileDialog.SetFolder, overriding the last visited location.
+            return new Microsoft.Win32.OpenFileDialog{Title=title,Filter="Windows 快捷方式 (*.lnk)|*.lnk",
+                InitialDirectory=start,RestoreDirectory=true,DereferenceLinks=false,CheckFileExists=true,Multiselect=false};
         }
         internal static Pin Slot(string favorite,string desktop,string shared)
         {
@@ -37,7 +67,7 @@ namespace Deck
             if(open==null)open=roots.FirstOrDefault(Directory.Exists);
             return new Pin{Name="快捷方式",IsFolder=true,DesktopGroup=true,Target=open??"",Image=Pins.PagesIcon()};
         }
-        static bool IsLink(string path)
+        internal static bool IsLink(string path)
         {
             string ext=Path.GetExtension(path);
             return Store.Same(ext,".lnk")||Store.Same(ext,".url");
@@ -67,7 +97,8 @@ namespace Deck
                 }
                 catch(IOException){}catch(UnauthorizedAccessException){}catch(System.Security.SecurityException){}
             }
-            // Keep equally named links with different arguments accessible. Tooltips show the original path.
+            ShortcutCopies.Deduplicate(links,desktop,shared);
+            // Keep equally named links with different arguments accessible. Tooltips show the actual path.
             return links.OrderBy(x=>x.Name,StringComparer.CurrentCultureIgnoreCase).ToList();
         }
         internal static ProcessStartInfo Launch(Pin item)

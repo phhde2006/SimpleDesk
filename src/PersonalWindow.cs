@@ -128,9 +128,9 @@ namespace Deck
                 string path=null;
                 if(k==0)path=ChooseFolder(this,"选择底栏的常用文件夹");
                 else{
-                    var dialog=new Microsoft.Win32.OpenFileDialog{
-                        Title=k==1?"选择优先应用的快捷方式":"选择打开文件或文件夹的程序",
-                        Filter=k==1?"Windows 快捷方式 (*.lnk)|*.lnk":"应用程序 (*.exe)|*.exe",CheckFileExists=true,DereferenceLinks=k==2};
+                    var dialog=k==1?DesktopLinks.Picker("选择优先应用的快捷方式"):
+                        new Microsoft.Win32.OpenFileDialog{Title="选择打开文件或文件夹的程序",
+                            Filter="应用程序 (*.exe)|*.exe",CheckFileExists=true,DereferenceLinks=true};
                     if(dialog.ShowDialog(this)==true)path=dialog.FileName;
                 }
                 if(!String.IsNullOrEmpty(path)){

@@ -35,15 +35,11 @@ namespace Deck
         internal static void Save(bool demo,List<Entry> list)
         {
             string text=String.Join("\r\n",list.Select(e=>e.Id+" "+e.Group+" "+e.Style));
-            try
-            {
-                Store.Local(Store.Data);
-                string temp=Path.Combine(Store.Data,Guid.NewGuid().ToString("N")+".tmp"),target=FileName(demo);
-                Store.Fresh(temp,text);
-                if(File.Exists(target))File.Replace(temp,target,null);
-                else File.Move(temp,target);
-            }
-            catch(IOException){}catch(UnauthorizedAccessException){}
+            Store.Local(Store.Data);
+            string temp=Path.Combine(Store.Data,Guid.NewGuid().ToString("N")+".tmp"),target=FileName(demo);
+            Store.Fresh(temp,text);
+            if(File.Exists(target))File.Replace(temp,target,null);
+            else File.Move(temp,target);
         }
     }
 }

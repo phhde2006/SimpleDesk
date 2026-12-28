@@ -98,7 +98,7 @@ namespace Deck
         {
             if(stopped||pins==null||pins.Count==0)return;
             if(Jumping){queued=pins;return;}
-            Items=pins;page=0;Refresh(work,false);
+            queued=null;Items=pins;Refresh(work,false);
         }
         internal void Layer(bool raised)
         {
@@ -110,7 +110,10 @@ namespace Deck
         {
             if(stopped)return;
             work=rect;
-            if(read){queued=null;Items=Pins.Read();page=0;}
+            if(read){
+                if(changes!=null)changes.Invalidate();
+                queued=null;Items=Pins.Read();
+            }
             else if(queued!=null){Items=queued;queued=null;}
             if(Jumping)StopHop(false);
             auto=Win.AutoHide();

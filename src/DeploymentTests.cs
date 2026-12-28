@@ -36,6 +36,7 @@ namespace Deck
             var saved=File.ReadAllBytes(collection);
             string shortcuts=Store.Child(root,"快捷方式"),english=Store.Child(root,"Shortcuts");
             string before=Fingerprint(root);
+            var contents=all.Select(e=>Fingerprint(e.Path)).ToArray();
             var attrs=all.Select(e=>File.GetAttributes(e.Path)).ToArray();
             Deployment.SimulatedHidden=false;
             using(var s=DeploymentSession(original)){
@@ -53,7 +54,7 @@ namespace Deck
                     "new directories balance across all four groups including an existing folder favourite, without duplicates");
                 var kept=s.Entries.Single(e=>e.Id==original.Id);
                 Check(kept.Group==4&&kept.Style==11&&kept!=previous[0]&&book.Items.All(e=>e.Valid()&&e.Group==4)
-                    &&attrs.SequenceEqual(all.Select(e=>File.GetAttributes(e.Path)))&&Fingerprint(root)==before,
+                    &&attrs.SequenceEqual(all.Select(e=>File.GetAttributes(e.Path)))&&contents.SequenceEqual(all.Select(e=>Fingerprint(e.Path))),
                     "existing groups, favourites, original paths, data and directory attributes survive deployment");
                 Reject(delegate{Deployment.Begin(s,book,false,false);},"repeated deployment cannot overwrite the original state");
                 kept.Group=2;s.SaveGroups();

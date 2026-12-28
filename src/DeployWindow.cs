@@ -71,12 +71,12 @@ namespace Deck
                 AddRow(rows,Screen,originallyHidden?"桌面图标保持隐藏":"重新显示桌面图标",
                     "恢复部署前的 Windows 设置，原文件仍在原处。");
                 AddRow(rows,Groups,"保留已有分组和收藏","只移除本次部署时新增的入口，保留原文件夹。");
-                AddRow(rows,Bar,"恢复底栏设置","恢复之前的底栏显示状态和第二格入口。");
+                AddRow(rows,Bar,"恢复底栏，关闭开机自启动","保留手动添加的快捷方式，下次打开不再自动部署。");
             }else{
                 AddRow(rows,Screen,originallyHidden?"桌面图标保持隐藏":"隐藏所有桌面图标",
                     "关闭 Windows「显示桌面图标」，原文件路径不变。");
                 AddRow(rows,Groups,"从右侧樱花打开文件夹","保留已有分组，新文件夹均分到四组。");
-                AddRow(rows,Bar,"从底栏打开应用","第一格是资源管理器，第二格是快捷方式。");
+                AddRow(rows,Bar,"底栏第二格 · 快捷方式","复制桌面快捷方式，保留原件。登录后自动启动。");
             }
             var sheet=ui.Card(15,Art.B(ui.Night?"480F182A":"BAFFFFFF"),rows);
             sheet.Margin=new Thickness(20,0,20,0);layout.Children.Add(sheet);

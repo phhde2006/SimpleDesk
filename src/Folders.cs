@@ -47,6 +47,8 @@ namespace Deck
         static extern SafeFileHandle CreateFile(string file, uint access, uint share, IntPtr sa, uint mode, uint flags, IntPtr template);
         [DllImport("kernel32.dll", SetLastError=true)]
         static extern bool GetFileInformationByHandle(SafeFileHandle f, out Info info);
+        [DllImport("kernel32.dll",SetLastError=true)]
+        static extern bool GetFileInformationByHandleEx(SafeFileHandle file,int type,[Out] byte[] info,int size);
         [DllImport("kernel32.dll", SetLastError=true)]
         static extern bool SetFileInformationByHandle(SafeFileHandle f, int type, ref Basic info, int size);
         [DllImport("kernel32.dll", SetLastError=true)]
@@ -77,9 +79,9 @@ namespace Deck
             if((v.Attr & 0x410) != 0x10) throw new IOException("跳过链接、重解析点和普通文件。");
             return v;
         }
-        internal Folder(string path, bool write,bool canDelete=false)
+        internal Folder(string path, bool write,bool canDelete=false,bool preventRename=false)
         {
-            handle=CreateFile(path, canDelete?0x10080u:write ? 0x180u : 0x80u, 7, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero);
+            handle=CreateFile(path, canDelete?0x10080u:write ? 0x180u : 0x80u, preventRename?3u:7u, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero);
             if(handle.IsInvalid) throw new Win32Exception();
             try
             {
@@ -90,6 +92,36 @@ namespace Deck
                 Original=v.Attr & Mask;
             }
             catch { handle.Dispose(); throw; }
+        }
+        // Read the identity and contents from the same regular file. Do not follow a substituted link.
+        internal static FileStream OpenLink(string path,bool remove,out string stamp)
+        {
+            var h=CreateFile(path,remove?0x80010000u:0x80000000u,1,IntPtr.Zero,3,0x00200000,IntPtr.Zero);
+            if(h.IsInvalid)throw new Win32Exception();
+            try
+            {
+                Info v;
+                if(!GetFileInformationByHandle(h,out v))throw new Win32Exception();
+                if((v.Attr&0x416)!=0||(remove&&v.Links!=1))throw new IOException("快捷方式已变更。");
+                stamp=String.Format("{0:X8}{1:X8}{2:X8}{3:X8}{4:X8}{5:X8}{6:X8}{7:X8}",
+                    v.Vol,v.IndexHi,v.IndexLo,v.CreatedHi,v.CreatedLo,v.WriteHi,v.WriteLo,v.Attr);
+                return new FileStream(h,FileAccess.Read);
+            }
+            catch{h.Dispose();throw;}
+        }
+        internal static bool SingleStream(SafeFileHandle handle)
+        {
+            // Extra NTFS streams may contain user data. Keep the file if in doubt.
+            var streams=new byte[64];
+            return GetFileInformationByHandleEx(handle,7,streams,streams.Length)&&
+                BitConverter.ToInt32(streams,0)==0&&BitConverter.ToInt32(streams,4)==14&&
+                Encoding.Unicode.GetString(streams,24,14)=="::$DATA";
+        }
+        internal static void RemoveCopy(FileStream copy)
+        {
+            if(!SingleStream(copy.SafeFileHandle))return;
+            byte remove=1;
+            if(!SetFileInformationByHandle(copy.SafeFileHandle,4,ref remove,1))throw new Win32Exception();
         }
         internal static void RemoveIfEmpty(string path,string expected)
         {
@@ -126,29 +158,28 @@ namespace Deck
 
     internal static class Store
     {
-        internal static readonly string Home=AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
-        internal static readonly string Demo=Path.Combine(Home,"体验区");
-        internal static readonly string Data=Path.Combine(Home,"本地数据");
+        internal static readonly string Home=Path.GetDirectoryName(System.Reflection.Assembly.GetExecutingAssembly().Location);
+        internal static readonly string Account=LaunchScope.AccountDirectory(Home);
+        internal static readonly string Data=Path.Combine(Account,"本地数据");
+        internal static string Demo {get{return LegacyData.DemoDirectory;}}
         internal static readonly string Journal=Path.Combine(Data,"恢复记录.bin");
-        internal static readonly string Key=MakeKey();
+        internal static readonly string Key=MakeKey(Account);
         internal static readonly string[] Defaults={"","收件箱","课程","项目","资料"};
         internal static readonly string[] Groups=(string[])Defaults.Clone();
         internal static readonly string[] Names={"待分类","本周下载","截图","课堂讲义","阅读笔记","练习题","小组讨论","课程设计","星图工作室","Waveform","参考文献","图例库"};
         internal static int Category(int index){return index<3?1:index<8?2:index<10?3:4;}
-        // Persisted v1 storage and single-instance protocol. Keep this identifier across product renames.
-        static string MakeKey()
+        // V1 used the EXE directory. The same derivation now uses a stable per-user directory.
+        internal static string MakeKey(string directory)
         {
-            using(var sha=SHA256.Create()) return "DieFang."+BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(Home.ToUpperInvariant()))).Replace("-","").Substring(0,24);
+            using(var sha=SHA256.Create()) return "DieFang."+BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(directory.ToUpperInvariant()))).Replace("-","").Substring(0,24);
         }
+        static Store() { }  // Scope is selected by Main before the first store access.
         internal static bool Same(string a,string b){return String.Equals(a,b,StringComparison.OrdinalIgnoreCase);}
         internal static string Root(bool demo)
         {
             if(demo) return Demo;
-#if DECK_TESTS
-            return Path.Combine(Home,"模拟桌面");
-#else
+            if(LaunchScope.Isolated)return Path.Combine(Account,"模拟桌面");
             return Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-#endif
         }
         internal static bool SuperHidden
         {
@@ -171,8 +202,11 @@ namespace Deck
         internal static void Prepare()
         {
             Local(Home);
-            Directory.CreateDirectory(Data);
+            Directory.CreateDirectory(Account);
+            Local(Account);
+            if(!Directory.Exists(Data))LegacyData.Initialize(Home,Account);
             Local(Data);
+            if(LaunchScope.Preview)Directory.CreateDirectory(Root(false));
         }
         internal static void Fresh(string path,string text)
         {
@@ -182,6 +216,8 @@ namespace Deck
         internal static void Seed()
         {
             if(Directory.Exists(Demo)) { Local(Demo); return; }
+            if(File.Exists(Journal))throw new IOException("旧体验区仍有待恢复记录，未新建样例。");
+            LocalRecord.Archive("示例标识.txt");
             Directory.CreateDirectory(Demo);
             Local(Demo);
             for(int i=0;i<Names.Length;i++)
@@ -210,7 +246,7 @@ namespace Deck
                 try
                 {
                     string path=Child(root,name);
-                    if(Same(path,Home)||Home.StartsWith(path+"\\",StringComparison.OrdinalIgnoreCase)||
+                    if(ContainsInstallation(path)||
                        Same(path,Data)||(!demo&&Same(path,Demo))) continue;
                     int i=list.Count;
                     using(var f=new Folder(path,false))
@@ -225,8 +261,12 @@ namespace Deck
             return demo?list.OrderBy(e=>e.Style).ToList():list;
         }
 
-        // A journal contains only immediate child names and stable file identities.
-        // Protect it for this Windows account and bind it to this installation.
+        internal static bool ContainsInstallation(string path)
+        {
+            return Same(path,Home)||Home.StartsWith(path+"\\",StringComparison.OrdinalIgnoreCase)||
+                Same(path,Account)||Account.StartsWith(path+"\\",StringComparison.OrdinalIgnoreCase);
+        }
+        // Recovery covers only immediate children with matching identities, protected for the current account.
         internal static void Save(string text)
         {
             byte[] blob=ProtectedData.Protect(Encoding.UTF8.GetBytes(text),Encoding.UTF8.GetBytes(Key),DataProtectionScope.CurrentUser);
@@ -293,7 +333,7 @@ namespace Deck
                 foreach(Entry e in entries)
                 {
                     string path=Store.Child(root,e.Name);
-                    if(!Store.Same(path,e.Path)||Store.Home.StartsWith(path+"\\",StringComparison.OrdinalIgnoreCase)||Store.Same(Store.Home,path))
+                    if(!Store.Same(path,e.Path)||Store.ContainsInstallation(path))
                         throw new IOException("目标超出可处理的范围。");
                     var f=new Folder(path,true);
                     handles.Add(f);

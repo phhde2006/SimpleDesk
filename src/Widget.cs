@@ -64,7 +64,9 @@ namespace Deck
                 started=true;Tray();StartChecks();
                 Dock=new DockLayer(prefs,MainMenu,Warn,Close);
                 Dock.StartWatching();RefreshLayers(true);
-                if(session.Warning!=null)tray.ShowBalloonTip(5000,"简桌",session.Warning,Forms.ToolTipIcon.Info);
+                if(!session.Quiet&&session.Warning!=null)tray.ShowBalloonTip(5000,"简桌",session.Warning,Forms.ToolTipIcon.Info);
+                else if(session.JustDeployed)tray.ShowBalloonTip(5000,"简桌 · 已自动部署",
+                    "已收纳 "+session.Entries.Count+" 个文件夹，原件仍在原处。右击樱花可一键复原或关闭开机自启动。",Forms.ToolTipIcon.Info);
                 CheckDesktop();
                 OfferSetup();
             };
@@ -320,11 +322,19 @@ namespace Deck
             menu.Add("添加文件到分组…",SelectDestination);
             menu.Add("管理文件夹…",Manage);
             menu.Add(session.Demo?"打开体验区":"打开桌面目录",delegate{Safe(delegate{OpenFolder(Store.Root(session.Demo));Collapse();});});
-            if(!SetupActive)menu.Add(session.Lease.Active?"还原目录，保留入口":"重新收纳…",delegate{if(session.Lease.Active)Restore();else Manage();});
+            if(!SetupActive)menu.Add(session.Lease.Active?"还原目录，保留入口":"重新收纳…",delegate{
+                if(session.Lease.Active)Safe(delegate{session.Lease.Restore();Profile.Disarm();RefreshSetup();});
+                else Manage();
+            });
             menu.Line();
             menu.Add("外观设置   ›",Appearance,true);
             menu.Add("添加快捷方式…",PickLink);
             menu.Add("刷新固定应用",delegate{Safe(delegate{RefreshLayers(true);});});
+            if(!LaunchScope.Preview)
+            {
+                bool enabled=LoginLink.Enabled;
+                menu.Add(enabled?"关闭开机自启动":"开启开机自启动",delegate{ChangeLogin(!enabled);});
+            }
             menu.Line();menu.Add(CheckTitle(newer,updateBusy),delegate{BuildUpdateMenu().Show();},newer!=null);
             menu.Add("退出并还原",Close);menu.Show();
         }
@@ -334,8 +344,7 @@ namespace Deck
             dialog=true;
             try
             {
-                var file=new Microsoft.Win32.OpenFileDialog{Title="选择要显示在应用栏的快捷方式",Filter="Windows 快捷方式 (*.lnk)|*.lnk",DereferenceLinks=false,CheckFileExists=true,Multiselect=false};
-                if(Directory.Exists(Pins.Quick))file.InitialDirectory=Pins.Quick;
+                var file=DesktopLinks.Picker("选择要显示在应用栏的快捷方式");
                 if(file.ShowDialog(this)==true)
                 {
                     var test=Pins.Shortcut(file.FileName);
@@ -422,8 +431,8 @@ namespace Deck
             });
         }
         internal void Restore(){Safe(delegate{
-            try{Deployment.Undo(session,false);}
-            finally{session.Lease.Restore();Profile.Disarm();RefreshSetup();}
+            try{Login.Undo(delegate{Deployment.Undo(session,false);},true);}
+            finally{session.Lease.Restore();RefreshSetup();}
         });}
         void Manage()
         {

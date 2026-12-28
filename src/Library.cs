@@ -7,10 +7,16 @@ using System.Security.Cryptography;
 
 namespace Deck
 {
-    // Per-installation, per-account data. Write a fresh file before replacing a previous record.
+    // One protected record per Windows account. Flush before replacing the previous record.
     internal static class LocalRecord
     {
         static byte[] Salt(string name){return Encoding.UTF8.GetBytes(Store.Key+"."+name);}
+        internal static void Archive(string file)
+        {
+            Store.Local(Store.Data);
+            var path=Path.Combine(Store.Data,file);
+            if(File.Exists(path))File.Move(path,path+"."+Guid.NewGuid().ToString("N")+".bak");
+        }
         internal static string[] Read(string name)
         {
             string path=Path.Combine(Store.Data,name+".bin");

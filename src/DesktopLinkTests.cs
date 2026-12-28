@@ -11,9 +11,32 @@ namespace Deck
 {
     internal static partial class Tests
     {
+        static void ShortcutPickerChecks(string root)
+        {
+            string desk=Path.Combine(root,"个人桌面"),common=Path.Combine(root,"公共桌面");
+            string cn=Path.Combine(desk,"快捷方式"),en=Path.Combine(desk,"Shortcuts");
+            Directory.CreateDirectory(desk);Directory.CreateDirectory(Path.Combine(common,"快捷方式"));
+            var first=DesktopLinks.Picker("添加",desk,common);
+            Check(first.InitialDirectory==desk&&!Directory.Exists(cn)&&!Directory.Exists(en),
+                "prefer the user's own desktop without creating a folder or taking a public shortcut folder");
+            Directory.CreateDirectory(en);
+            Check(DesktopLinks.Picker("添加",desk,common).InitialDirectory==en,"use an existing English Shortcuts folder");
+            Directory.CreateDirectory(cn);
+            first.InitialDirectory=Path.Combine(root,@"User Pinned\TaskBar");
+            var next=DesktopLinks.Picker("优先应用",desk,common);
+            Check(next.InitialDirectory==cn&&next.Title=="优先应用"&&next.RestoreDirectory&&next.CheckFileExists&&
+                !next.DereferenceLinks&&!next.Multiselect&&next.Filter.EndsWith("|*.lnk"),
+                "reopen in the Chinese folder and preserve a single original .lnk for either picker");
+            string blocked=Path.Combine(root,"同名文件测试");
+            Directory.CreateDirectory(blocked);File.WriteAllText(Path.Combine(blocked,"快捷方式"),"sample");
+            Check(DesktopLinks.Picker("添加",blocked,common).InitialDirectory==blocked,"skip an ordinary file with the shortcut folder name");
+            Check(DesktopLinks.Picker("添加",null,common).InitialDirectory==common,"use public desktop only if the user desktop is unavailable");
+            Reject(delegate{DesktopLinks.Picker("添加","",null);},"never leave the starting folder up to Windows dialog history");
+        }
         static void DesktopLinkChecks()
         {
             string root=Path.Combine(Store.Home,"快捷入口测试");
+            ShortcutPickerChecks(Path.Combine(root,"选择器"));
             string desk=Path.Combine(root,"用户桌面"),common=Path.Combine(root,"公共桌面"),folder=Path.Combine(desk,"快捷方式");
             Directory.CreateDirectory(folder);Directory.CreateDirectory(common);
             var main=Path.Combine(desk,"画册 & 春天.lnk");

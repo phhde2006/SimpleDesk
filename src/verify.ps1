@@ -4,12 +4,16 @@ $ErrorActionPreference = 'Stop'
 if($PSVersionTable.PSEdition -ne 'Desktop'){throw 'Run with Windows PowerShell 5.1 (powershell.exe).'}
 $source = [IO.Path]::GetFullPath($Executable)
 if(!(Test-Path -LiteralPath $source -PathType Leaf)){throw 'Build the release executable first.'}
+if ([version]([Diagnostics.FileVersionInfo]::GetVersionInfo($source).ProductVersion) -lt [version]'1.0.3') {
+    throw 'This script requires the isolated --demo mode in SimpleDesk 1.0.3 or later.'
+}
 $root = Join-Path ([IO.Path]::GetFullPath($WorkRoot)) ('Deck-'+[guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($root)
 $exe = Join-Path $root '简桌.exe'
 Copy-Item -LiteralPath $source -Destination $exe
-$journal = Join-Path $root '本地数据\恢复记录.bin'
-$demo = Join-Path $root '体验区'
+$preview = Join-Path $root '体验会话'
+$journal = Join-Path $preview '本地数据\恢复记录.bin'
+$demo = Join-Path $preview '体验区'
 $script:passed = 0
 function Assert-DeckCheck($ok,[string]$name){
     if(!$ok){throw ('FAIL '+$name)}
@@ -52,18 +56,16 @@ function Invoke-DeckButton([string]$name){
         Where-Object {$_.Current.Name -eq $name -and $_.Current.ClassName -eq 'Button'} | Select-Object -First 1
     if(!$btn){throw "Missing button: $name"}
     $btn.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-    Start-Sleep -Milliseconds 420
+    # FanView ignores category clicks until the 556 ms opening animation is complete.
+    if($name -eq '展开菜单'){Start-Sleep -Milliseconds 800}
+    else{Start-Sleep -Milliseconds 460}
 }
 Add-Type -AssemblyName UIAutomationTypes,UIAutomationClient,WindowsBase
 "Sandbox $root"
 "SHA256 "+(Get-FileHash -LiteralPath $exe).Hash
 try{
-    $script:main=Start-Process -FilePath $exe -PassThru -WindowStyle Hidden
-    Wait-DeckState { @(Get-DeckProcesses).Count -eq 2 -and $null -ne (Get-DeckWindow) }
-    Assert-DeckCheck (!(Test-Path -LiteralPath $demo) -and !(Test-Path -LiteralPath $journal)) 'new user starts with empty groups and no hidden items'
-    Start-Process -FilePath $exe -ArgumentList '--exit' -Wait -WindowStyle Hidden
-    Wait-DeckState { @(Get-DeckProcesses).Count -eq 0 }
     Start-DeckTest
+    Assert-DeckCheck (!(Test-Path -LiteralPath "$root\本地数据") -and !(Test-Path -LiteralPath "$preview\本地数据\一键部署.bin") -and !(Test-Path -LiteralPath "$preview\启动\简桌.lnk")) 'preview isolates data and never deploys or registers for login'
     Assert-DeckCheck ((Test-Path -LiteralPath $journal) -and (Get-DeckHiddenCount) -eq 12) 'explicit demo starts with recovery record'
     Wait-DeckState {
         $deckWindow=Get-DeckWindow
@@ -87,16 +89,17 @@ try{
     "Menu widths $($outer.Width) -> $($fan.Width)"
     Assert-DeckCheck ($fan.Width -gt $outer.Width -and $outer.Width -lt 180) 'idle flower opens into a fan'
     Invoke-DeckButton '课程'
+    Wait-DeckState { (Get-DeckWindow).Current.BoundingRectangle.Width -gt $fan.Width }
     $inner=(Get-DeckWindow).Current.BoundingRectangle
     "List width $($inner.Width)"
     Assert-DeckCheck ($inner.Width -gt $fan.Width) 'expand through native automation peer'
     Invoke-DeckButton '收起菜单'
     Wait-DeckState { (Get-DeckWindow).Current.BoundingRectangle -eq $outer }
     Assert-DeckCheck ((Get-DeckWindow).Current.BoundingRectangle -eq $outer) 'collapse to original placement'
-    Start-Process -FilePath $exe -Wait -WindowStyle Hidden
+    Start-Process -FilePath $exe -ArgumentList '--demo' -Wait -WindowStyle Hidden
     Start-Sleep -Milliseconds 640
     Assert-DeckCheck (@(Get-DeckProcesses).Count -eq 2) 'second launch uses existing instance'
-    Start-Process -FilePath $exe -ArgumentList '--restore' -Wait -WindowStyle Hidden
+    Start-Process -FilePath $exe -ArgumentList '--demo','--restore' -Wait -WindowStyle Hidden
     Wait-DeckState { !(Test-Path -LiteralPath $journal) }
     Assert-DeckCheck ((Get-DeckHiddenCount) -eq 0) 'explicit restore'
     Stop-DeckTestProcess $main
@@ -118,7 +121,7 @@ try{
     $main.Kill()
     Wait-DeckState { @(Get-DeckProcesses).Count -eq 0 }
     if(Test-Path -LiteralPath $journal){
-        Start-Process -FilePath $exe -ArgumentList '--restore' -Wait -WindowStyle Hidden
+        Start-Process -FilePath $exe -ArgumentList '--demo','--restore' -Wait -WindowStyle Hidden
         Assert-DeckCheck ((Get-DeckHiddenCount) -eq 0 -and !(Test-Path -LiteralPath $journal)) 'offline journal recovery after both processes stop'
     }else{
         'SKIP simultaneous failure, normal guard recovery already ran'
@@ -127,5 +130,5 @@ try{
 }finally{
     if($main -and !$main.HasExited){Stop-DeckTestProcess $main}
     Wait-DeckState { @(Get-DeckProcesses).Count -eq 0 }
-    if(Test-Path -LiteralPath $journal){Start-Process -FilePath $exe -ArgumentList '--restore' -Wait -WindowStyle Hidden}
+    if(Test-Path -LiteralPath $journal){Start-Process -FilePath $exe -ArgumentList '--demo','--restore' -Wait -WindowStyle Hidden}
 }

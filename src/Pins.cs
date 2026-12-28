@@ -237,14 +237,18 @@ namespace Deck
             if(favorite!=null&&!list.Any(p=>p.Equivalent(favorite))){
                 favorite.Priority=true;list.Add(favorite);
             }
-            foreach(var x in raw)
-                if(!list.Any(t=>t.Equivalent(x)))list.Add(x);
+            // Reserve the original user links before merging taskbar copies. A pin or
+            // unpin in Windows must not change the chosen paths or their relative order.
+            var manual=new List<Pin>();
             foreach(var path in extras)
             {
                 var pin=Shortcut(path);
-                if(pin==null||list.Any(t=>t.Equivalent(pin)))continue;
-                pin.Manual=true;list.Add(pin);
+                if(pin==null||list.Any(t=>t.Equivalent(pin))||manual.Any(t=>t.Equivalent(pin)))continue;
+                pin.Manual=true;manual.Add(pin);
             }
+            foreach(var x in raw)
+                if(!list.Any(t=>t.Equivalent(x))&&!manual.Any(t=>t.Equivalent(x)))list.Add(x);
+            list.AddRange(manual);
             return list;
         }
         internal static List<Pin> Read(){

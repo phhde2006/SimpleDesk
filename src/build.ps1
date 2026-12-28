@@ -20,4 +20,8 @@ if($Tests){
   & $compiler @flags @refs /target:exe /define:DECK_TESTS /main:Deck.Tests "/out:$test" @files (Join-Path $PSScriptRoot 'Tests.cs')
   if($LASTEXITCODE){throw 'test build failed'}
   Write-Output $test
+  $loginTest = Join-Path $output 'VerifyDesktop.exe'
+  & $compiler @flags @refs /target:winexe /define:DECK_PROCESS_TESTS "/out:$loginTest" @files
+  if($LASTEXITCODE){throw 'login test build failed'}
+  Write-Output $loginTest
 }

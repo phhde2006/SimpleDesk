@@ -10,12 +10,12 @@ using System.Globalization;
 
 [assembly: AssemblyTitle("简桌")]
 [assembly: AssemblyProduct("简桌 · SimpleDesk")]
-[assembly: AssemblyInformationalVersion("1.0.2")]
+[assembly: AssemblyInformationalVersion("1.0.3")]
 // csc.exe does not infer the target from the installed runtime. Let Windows choose modern TLS.
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 [assembly: AssemblyDescription("Windows 桌面旋展目录与应用栏，保留项目原路径")]
-[assembly: AssemblyVersion("1.0.2.0")]
-[assembly: AssemblyFileVersion("1.0.2.0")]
+[assembly: AssemblyVersion("1.0.3.0")]
+[assembly: AssemblyFileVersion("1.0.3.0")]
 namespace Deck
 {
     internal sealed class Guard
@@ -28,7 +28,7 @@ namespace Deck
             using(var parent=Process.GetCurrentProcess())
             {
                 var pi=new ProcessStartInfo(Assembly.GetExecutingAssembly().Location,
-                    "--watch "+parent.Id+" "+parent.StartTime.ToFileTimeUtc()+" "+nonce){UseShellExecute=false,CreateNoWindow=true};
+                    (LaunchScope.Preview?"--demo ":"")+"--watch "+parent.Id+" "+parent.StartTime.ToFileTimeUtc()+" "+nonce){UseShellExecute=false,CreateNoWindow=true};
                 var guard=Process.Start(pi);
                 if(!ready.WaitOne(5000) || guard.HasExited)
                 {
@@ -86,14 +86,31 @@ namespace Deck
             Entries=Choices.Selected(true,all);
             if(Entries.Count==0)Entries=all;
         }
-        internal void Begin()
+        internal bool Quiet,JustDeployed;
+        internal void Begin(bool normal=true,string recoveryIssue=null)
         {
             try
             {
                 bool hide=Profile.Load(this); guardian=Guard.Start();
                 CanHide=true;
+                if(recoveryIssue!=null){Warning=recoveryIssue;return;}
+                bool first=Login.FirstLaunch(normal&&!Demo&&!Quiet);
                 if(Deployment.Exists)Deployment.Begin(this,null,true,hide);
+                else if(first)
+                {
+                    Deployment.Begin(this,new Library(),false,hide);
+                    JustDeployed=true;
+                }
                 else if(hide)Lease.Apply(Demo,Entries);
+                if(!Quiet&&!LaunchScope.Preview)
+                {
+                    try
+                    {
+                        Login.Reconcile();
+                        if(Setup!=null)Login.AfterDeployment();
+                    }
+                    catch(Exception ex){Warning="未能更新开机自启动。请在右键菜单重试。\n"+ex.Message;}
+                }
             }
             catch(Exception ex){Warning=ex.Message;}
         }
@@ -134,34 +151,71 @@ namespace Deck
 
     internal static class Program
     {
+        static bool Take(Mutex mutex,int ms)
+        {
+            try{return mutex.WaitOne(ms);}catch(AbandonedMutexException){return true;}
+        }
+        static void WaitForDesktop()
+        {
+            if(LaunchScope.Isolated)return;
+            // Explorer can start a login shortcut before its desktop view is ready.
+            for(int i=0;i<40;i++)
+            {
+                try{if(Directory.Exists(Store.Root(false))){var hidden=DesktopIcons.Hidden;return;}}
+                catch(InvalidOperationException){}
+                Thread.Sleep(500);
+            }
+        }
         [STAThread]
         static int Main(string[] args)
         {
+            if(args.Length>0&&args[0]=="--demo")
+            {
+                LaunchScope.Preview=true;
+                var rest=new string[args.Length-1];Array.Copy(args,1,rest,0,rest.Length);args=rest;
+            }
             if(args.Length>0 && args[0]=="--watch")return Guard.Watch(args);
             bool quit=args.Length==1 && args[0]=="--exit";bool recover=args.Length==1 && args[0]=="--restore";
-            bool samples=args.Length==1 && args[0]=="--demo";
+            bool samples=LaunchScope.Preview;
+            bool login=args.Length==1 && args[0]=="--startup";
             bool setup=args.Length==1 && args[0]=="--setup";
-            if(args.Length>0 && !recover && !quit && !samples && !setup)return 2;
+            if(args.Length>0 && !recover && !quit && !login && !setup)return 2;
             using(var instance=new Mutex(false,Guard.LockName))
             {
-                bool acquired;
-                try{ acquired=instance.WaitOne(0); } catch(AbandonedMutexException){acquired=true;}
-                if(!acquired)
+                int attempts=0;
+                while(!Take(instance,attempts==0?0:100))
                 {
+                    if(login)return 0;
                     try
                     {
                         using(var e=EventWaitHandle.OpenExisting(Guard.LockName+(quit?".quit":recover?".restore":setup?".setup":".show")))e.Set();
-                    }catch{}
-                    return 0;
+                        return 0;
+                    }
+                    catch(WaitHandleCannotBeOpenedException){if(++attempts>50)return 3;}
                 }
                 try
                 {
                     if(quit)return 0;
+                    if(login&&!Directory.Exists(Store.Data))return 0;
+                    Store.Prepare();
+                    if(login)WaitForDesktop();
                     if(recover)
                     {
-                        Store.Prepare();
-                        try{Deployment.UndoOffline();}finally{Store.Recover();Profile.Disarm();}
+                        try{Login.Undo(Deployment.UndoOffline,true);}
+                        finally{try{Deployment.ReleaseIcons();}finally{Store.Recover();}}
                         return 0;
+                    }
+                    string recoveryIssue=null;
+                    try
+                    {
+                        if(Login.UndoPending)Login.Undo(Deployment.UndoOffline);
+                        if(login&&Login.Read()!="on")return 0;
+                    }
+                    catch(Exception ex)
+                    {
+                        try{Deployment.ReleaseIcons();}finally{Store.Recover();}
+                        if(login)return 1;
+                        recoveryIssue="已暂停自动部署。请在右键菜单复原或重新设置开机自启动。\n"+ex.Message;
                     }
                     using(var quitEvent=new EventWaitHandle(false,EventResetMode.AutoReset,Guard.LockName+".quit")) using(var show=new EventWaitHandle(false,EventResetMode.AutoReset,Guard.LockName+".show"))
                     using(var restore=new EventWaitHandle(false,EventResetMode.AutoReset,Guard.LockName+".restore"))
@@ -169,7 +223,8 @@ namespace Deck
                     using(var session=new Session(samples))
                     {
                         var app=new Application{ShutdownMode=ShutdownMode.OnMainWindowClose};
-                        session.Begin();
+                        session.Quiet=login;
+                        session.Begin(!login&&!samples&&!setup,recoveryIssue);
 
                         var w=new Widget(session,true); app.MainWindow=w;
                         if(setup)w.RequestSetup=true;
@@ -181,7 +236,7 @@ namespace Deck
                         {
                             e.Handled=true;
                             try{session.Dispose();}catch{}
-                            MessageBox.Show("简桌已停止本次收纳。\n"+e.Exception.Message,"简桌",MessageBoxButton.OK,MessageBoxImage.Warning);
+                            if(!login)MessageBox.Show("简桌已停止本次收纳。\n"+e.Exception.Message,"简桌",MessageBoxButton.OK,MessageBoxImage.Warning);
                             app.Shutdown(1);
                         };
                         int code=app.Run(w);
@@ -191,7 +246,7 @@ namespace Deck
                 }
                 catch(Exception ex)
                 {
-                    MessageBox.Show(ex.Message+"\n\n请保留本地数据目录，再次启动可重试还原。","简桌",MessageBoxButton.OK,MessageBoxImage.Warning);
+                    if(!login)MessageBox.Show(ex.Message+"\n\n请保留本地数据目录，再次启动可重试还原。","简桌",MessageBoxButton.OK,MessageBoxImage.Warning);
                     return 1;
                 }
                 finally{instance.ReleaseMutex();}

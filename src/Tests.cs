@@ -102,6 +102,8 @@ namespace Deck
             bar.YieldToBar(false);Pump(230);Check(!bar.Yielding && bar.IsHitTestVisible && bar.Opacity==1,"dock returns after taskbar");
             if(preview)Render("home",area,w,bar,true);
             SpringChecks(w,bar,area,opt,preview);
+            UserPinChecks();
+            ShortcutCopyChecks();
             CollectionChecks(w,bar,area,s,preview);
             if(preview)Render("crescent",area,w,bar,true);
             int[] sizes={0,3,5,2,2};
@@ -267,6 +269,8 @@ namespace Deck
                 Art.SaveIcon(Path.Combine(Store.Home,"Stack.ico"));
                 using(var fresh=new Session())Check(!fresh.Demo && !fresh.Entries.Any() && !Profile.Load(fresh) && !Directory.Exists(Store.Demo),"fresh profile has empty groups and never seeds or hides desktop items");
                 DeploymentChecks();
+                StartupChecks();
+                FolderBadgeChecks();
                 using(var s=new Session(true)){CoreTests(s); Simulation(s); TestRestart(s); ViewTests(s,args.Contains("--preview"));}
                 Check(!File.Exists(Store.Journal)&&Store.Scan(true).Count==12,"clean application shutdown");
                 Console.WriteLine("TOTAL "+done+" passed");return 0;

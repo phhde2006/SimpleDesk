@@ -1,6 +1,14 @@
 # Desktop state belongs to its Windows account.
 本地数据/
 体验区/
+体验会话/
+模拟账户/
+Login-*/
+启动/
+快捷方式复制测试/
+迁移验证/
+图标测试-*/
+自选入口测试/
 模拟桌面/
 监听测试/
 Deck-*/
