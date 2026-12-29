@@ -129,6 +129,7 @@ namespace Deck
         void Flip(int delta)
         {
             if(Jumping)StopHop(false);
+            if(dragPin==null&&queued!=null)Refresh(work,false);
             page=(page+delta+pages)%pages;Draw();
             if(dragPin!=null){UpdateLayout();PreviewMove(Mouse.GetPosition(plane));}
         }
@@ -286,6 +287,7 @@ namespace Deck
         }
         void Run(Tile tile)
         {
+            if(dragPin!=null||!tiles.Contains(tile))return;
             bool fresh=(Keyboard.Modifiers&ModifierKeys.Shift)!=0;
             BeginHop(tile);
             try{

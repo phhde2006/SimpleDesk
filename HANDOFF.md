@@ -1,4 +1,23 @@
-# 简桌 · v1.0.6 交接
+# 简桌 · v1.0.7 交接
+
+快照 SD-1.0.7 · 2026-12-29 22:15 +08:00 · `main` · 基线 `ef15a6781b9e72770784f0e99bc8e8aefa4094d6` · 本次源码、测试与文档随 `v1.0.7` 一同提交。
+
+## 当前交付
+
+[GitHub v1.0.7](https://github.com/phhde2006/SimpleDesk/releases/tag/v1.0.7) 包含上版源码中的底栏排序、默认入口管理及本次修复。发布范围为 GitHub，腾讯云未同步。自动更新若读取到有效旧版清单会停止查询，请手动选择 GitHub。后文双渠道流程供后续同步参考。
+
+| 工作 | 实现与验证 |
+| --- | --- |
+| SD-61 恢复记录短时锁定 | Program.cs 和 Widget.cs 在单侧进程中断时重试还原。verify-login.ps1 在模拟账户中分别终止主程序和助手，解锁后完成还原，保留部署计划 |
+| SD-56 分组查找 | Widget.cs 保留当前页首项。CollectionTests.cs 验证 121 条记录、末页、翻回、换词和空结果 |
+| SD-55 底栏翻页 | Dock.cs 翻页前应用等待中的列表，忽略拖动期间的启动。DockOrderTests.cs 验证列表更新与缩页 |
+| SD-62 图标方框 | Pins.cs 检测与主体分离的半透明外框，读取 EXE 内置图标，失败回退。Tests.cs 覆盖四种边缘条件 |
+
+构建与复验见 [PROJECT_CONTEXT](PROJECT_CONTEXT.md#构建与复验) 和 [验证记录](docs/verification.md)。Windows PowerShell 5.1 构建和打包退出码均为 0，653 项功能、47 项模拟登录、10 项体验会话检查通过。发布文件只取打包脚本生成的 ZIP 和 SHA256SUMS.txt，不发布个人存档和测试目录。
+
+下一步先看 [TODO](TODO.md) 的 SD-45、SD-40。在独立 Windows 账户验证注销、重启、恢复桌面和顺序持久化，再复核 SD-22 混合缩放与 SD-27 固定项变化。真实系统通知仍需 SD-35 验证。
+
+## 历史基线 · v1.0.6
 
 快照 SD-1.0.6 · 2026-12-28 20:53 +08:00 · 开发分支 `feature/dock-reorder` · 代码 `b28c3199c1684d50a77be84e90e68189709fdfc3` · 基线 `v1.0.5`（`583d616`）。
 

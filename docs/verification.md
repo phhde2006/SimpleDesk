@@ -1,4 +1,23 @@
-# 简桌 v1.0.6 源码验证记录
+# 简桌 v1.0.7 验证记录
+
+2026-12-29 · Windows x64 · .NET Framework 4.8 · Windows PowerShell 5.1。使用 [仓库脚本](../PROJECT_CONTEXT.md#构建与复验) 在新目录构建同一份正式程序和两份专用测试程序。
+
+| 检查 | 通过 | 重点 |
+| --- | ---: | --- |
+| DeckTests.exe | 653 | 图标边缘、搜索翻页、底栏更新、排序、恢复与原路径 |
+| verify-login.ps1 | 47 | 模拟账户登录、存档占用、主程序与助手双向中断及解锁还原 |
+| verify.ps1 | 10 | 正式 EXE 在独立桌面的体验模式、菜单、单实例与离线恢复 |
+
+共 710 项通过。未执行真实注销、整机重启、多屏混合缩放及第二台电脑实测。打包脚本逐项对比程序、使用说明、NOTICE 和 PMOS 许可共四个文件的解压哈希。
+
+[GitHub 发行包](https://github.com/phhde2006/SimpleDesk/releases/tag/v1.0.7) 校验值如下。
+
+```text
+6d78bf1205735c65eee915542b0a146886e3f2380a39025ba023d0e561245313  SimpleDesk-v1.0.7-win-x64.zip
+817721d99a4e1431a86b97ff57589ec6caa18668e232248bd4349c20cb257608  SimpleDesk/简桌.exe
+```
+
+## v1.0.6 源码验证记录
 
 2026-12-28 · Windows 11 x64 · .NET Framework 4.8 · 对比 v1.0.5。按[构建与复验](../PROJECT_CONTEXT.md#构建与复验)新建输出目录并构建，构建及三组检查退出码均为 0。
 

@@ -81,7 +81,7 @@ namespace Deck
                 try
                 {
                     try{Deployment.ReleaseIcons();}
-                    catch{if(!session.Blocked)throw;}
+                    catch{if(!session.Blocked||session.GuardRestorePending&&session.Retryable)throw;}
                     session.Lease.Restore();
                 }
                 catch(Exception ex){e.Cancel=true;Warn(ex.Message);return;}
@@ -133,7 +133,10 @@ namespace Deck
             if(session.LostGuard())
             {
                 Redraw(false);
-                tray.ShowBalloonTip(3500,"简桌","恢复助手已停止，图标已还原。重新打开程序可继续收纳。",Forms.ToolTipIcon.Info);
+                ReadStatus();
+                if(session.Blocked)
+                    tray.ShowBalloonTip(5500,"简桌","恢复助手已停止，还原未完成。请右击托盘图标重新读取布局。",Forms.ToolTipIcon.Warning);
+                else tray.ShowBalloonTip(3500,"简桌","恢复助手已停止，图标已还原。重新打开程序可继续收纳。",Forms.ToolTipIcon.Info);
             }
             if(dialog||MenuOpen||Fan.ReceivingDrop||setupWindow!=null)return;
             PollReads();
@@ -188,7 +191,7 @@ namespace Deck
         internal void Redraw(bool animate)
         {
             if(panel!=null)scene.Children.Remove(panel);
-            panel=null;search=null;count=null;scroll=null;
+            panel=null;search=null;count=null;scroll=null;pageFirst=null;
             ui.Night=prefs.Material==2;Fan.Active=group;Fan.InvalidateVisual();
             if(group>0)BuildPanel(animate);
             Fit();
@@ -235,6 +238,8 @@ namespace Deck
             search=new TextBox{FontFamily=UI.Font,FontSize=15,Background=Brushes.Transparent,BorderThickness=new Thickness(0),CaretBrush=ui.Ink,
                 Foreground=ui.Ink,VerticalContentAlignment=VerticalAlignment.Center,Padding=new Thickness(0)};
             System.Windows.Automation.AutomationProperties.SetName(search,"搜索文件和文件夹");
+            search.ToolTip="Page Up / Page Down 翻页，回车打开本页第一项";
+            System.Windows.Automation.AutomationProperties.SetHelpText(search,(string)search.ToolTip);
             overlay.Children.Add(search);query.Children.Add(overlay);clear.Visibility=Visibility.Hidden;
             var strip=ui.Card(12,Art.B(ui.Night?"20FFFFFF":"110F2643"),query);strip.Margin=new Thickness(3,10,3,6);
             Grid.SetRow(strip,1);box.Children.Add(strip);
@@ -264,10 +269,20 @@ namespace Deck
             return AllItems().Where(e=>e.Group==group&&(q.Length==0||e.Name.IndexOf(q,StringComparison.CurrentCultureIgnoreCase)>=0)).ToList();
         }
         internal void SetQuery(string q){search.Text=q;}
+        Entry pageFirst;
+        int groupPage,groupPages;
+        void TurnGroupPage(int step)
+        {
+            int next=groupPage+step;
+            if(next>=0&&next<groupPages)Populate(next);
+        }
         void Populate(int page=0)
         {
             var list=Filtered();var s=new StackPanel();
             const int portion=60;
+            groupPages=Math.Max(1,(list.Count+portion-1)/portion);
+            groupPage=page=Math.Max(0,Math.Min(page,groupPages-1));
+            pageFirst=list.Count==0?null:list[page*portion];
             if(page>0)s.Children.Add(ui.TextButton("上一页",delegate{Populate(page-1);}));
             foreach(var entry in list.Skip(page*portion).Take(portion))s.Children.Add(Row(entry));
             if(list.Count>(page+1)*portion)s.Children.Add(ui.TextButton("下一页",delegate{Populate(page+1);}));
@@ -281,7 +296,7 @@ namespace Deck
                 add.HorizontalAlignment=HorizontalAlignment.Center;s.Children.Add(add);
             }
             scroll.Content=s;scroll.ScrollToTop();
-            count.Text=list.Count+" 项  ·  "+(list.Count>portion?("第 "+(page+1)+" 页"):session.Demo?"体验区":session.Lease.Active?"含隐藏目录":"仅入口");
+            count.Text=list.Count+" 项  ·  "+(groupPages>1?((page+1)+" / "+groupPages):session.Demo?"体验区":session.Lease.Active?"含隐藏目录":"仅入口");
         }
         Button Row(Entry entry)
         {
@@ -317,8 +332,12 @@ namespace Deck
             if(e.Key==Key.Escape){if(MenuOpen)menu.Close();else Collapse();e.Handled=true;}
             if(e.Key==Key.F&&Keyboard.Modifiers==ModifierKeys.Control)
             {if(group==0)SetGroup(previous);search.Focus();search.SelectAll();e.Handled=true;}
-            if(e.Key==Key.Enter&&group>0&&search!=null&&search.IsKeyboardFocused)
-            {var first=Filtered().FirstOrDefault();if(first!=null)Access(first,0);e.Handled=true;}
+            if(group>0&&search!=null&&search.IsKeyboardFocused)
+            {
+                if(e.Key==Key.Enter){e.Handled=true;if(!e.IsRepeat&&pageFirst!=null)Access(pageFirst,0);}
+                else if(e.Key==Key.PageUp||e.Key==Key.PageDown)
+                {e.Handled=true;TurnGroupPage(e.Key==Key.PageUp?-1:1);}
+            }
         }
         bool MenuOpen{get{return menu!=null&&menu.IsOpen;}}
         void NewMenu(){if(MenuOpen)menu.Close();menu=new Menu(ui);}

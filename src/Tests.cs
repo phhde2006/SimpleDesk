@@ -79,8 +79,27 @@ namespace Deck
             var img=new RenderTargetBitmap((int)Math.Round(viewport.Width*1.25),(int)Math.Round(viewport.Height*1.25),120,120,PixelFormats.Pbgra32);
             img.Render(visual);Png(img,name+".png");
         }
+        static void ShellFrameChecks()
+        {
+            const int size=96,stride=size*4;
+            var pixels=new byte[size*stride];
+            for(int y=18;y<78;y++)
+                for(int x=18;x<78;x++)pixels[y*stride+4*x+3]=255;
+            Check(!Pins.HasShellFrame(pixels,size,stride),"transparent margins alone keep the shell icon");
+            for(int i=0;i<size;i++)
+            {
+                pixels[i*4+3]=pixels[(size-1)*stride+i*4+3]=48;
+                pixels[i*stride+3]=pixels[i*stride+stride-1]=48;
+            }
+            Check(Pins.HasShellFrame(pixels,size,stride),"detached translucent shell frame selects embedded artwork");
+            pixels[48*stride+12*4+3]=255;
+            Check(!Pins.HasShellFrame(pixels,size,stride),"artwork reaching into the margin is preserved");
+            Check(!Pins.HasShellFrame(Enumerable.Repeat((byte)255,pixels.Length).ToArray(),size,stride),
+                "opaque square icons keep their original white background");
+        }
         static void ViewTests(Session s,bool preview)
         {
+            ShellFrameChecks();
             var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
 
             Rect area=new Rect(0,0,1536,864);

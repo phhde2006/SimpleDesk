@@ -121,6 +121,42 @@ namespace Deck
         [DllImport("shell32.dll",CharSet=CharSet.Unicode)] static extern int SHCreateItemFromParsingName(string file,IntPtr bind,ref Guid type,[MarshalAs(UnmanagedType.Interface)]out ImageApi item);
         [DllImport("shell32.dll")] static extern int SHGetNameFromIDList(IntPtr item,uint type,out IntPtr result);
         [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr obj);
+        [DllImport("user32.dll",CharSet=CharSet.Unicode)]
+        static extern uint PrivateExtractIcons(string file,int index,int width,int height,out IntPtr icon,out uint id,uint count,uint flags);
+        [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr icon);
+        // Some shell thumbnails include a translucent square around a much
+        // smaller icon. Require a detached frame on all four sides.
+        internal static bool HasShellFrame(byte[] pixels,int size,int stride)
+        {
+            if(size<32)return false;
+            int last=size-1,mid=size/2;
+            for(int i=size/4;i<size-size/4;i++)
+            {
+                for(int side=0;side<4;side++)
+                {
+                    int edge=side%2==0?0:last;
+                    int offset=(side<2?i*stride+edge*4:edge*stride+i*4)+3;
+                    int alpha=pixels[offset];
+                    if(alpha<8||alpha>96)return false;
+                    int step=(side<2?4:stride)*(edge==0?1:-1);
+                    if(pixels[offset+step*(size/12)]!=0||pixels[offset+step*(size/8)]!=0)return false;
+                }
+            }
+            return pixels[mid*stride+mid*4+3]>=192;
+        }
+        static BitmapSource EmbeddedIcon(string path)
+        {
+            IntPtr icon=IntPtr.Zero;
+            try
+            {
+                uint id;
+                if(PrivateExtractIcons(path,0,96,96,out icon,out id,1,0)!=1||icon==IntPtr.Zero)return null;
+                var source=System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(icon,Int32Rect.Empty,BitmapSizeOptions.FromEmptyOptions());
+                source.Freeze();return source;
+            }
+            catch{return null;}
+            finally{if(icon!=IntPtr.Zero)DestroyIcon(icon);}
+        }
         internal static readonly string Dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),@"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar");
         internal static BitmapSource GetIcon(string path)
         {
@@ -137,6 +173,12 @@ namespace Deck
                     {
                         int stride=Math.Abs(data.Stride);
                         var bytes=new byte[stride*raw.Height]; for(int y=0;y<raw.Height;y++) Marshal.Copy(IntPtr.Add(data.Scan0,y*data.Stride),bytes,y*stride,stride);
+                        if(raw.Width==raw.Height && path.EndsWith(".exe",StringComparison.OrdinalIgnoreCase) &&
+                            LocalRecord.LocalPath(path) && HasShellFrame(bytes,raw.Width,stride))
+                        {
+                            var original=EmbeddedIcon(path);
+                            if(original!=null)return original;
+                        }
                         var image=BitmapSource.Create(raw.Width,raw.Height,96,96,PixelFormats.Pbgra32,null,bytes,stride);
                         image.Freeze();return image;
                     }

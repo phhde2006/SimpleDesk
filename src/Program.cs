@@ -10,12 +10,12 @@ using System.Globalization;
 
 [assembly: AssemblyTitle("简桌")]
 [assembly: AssemblyProduct("简桌 · SimpleDesk")]
-[assembly: AssemblyInformationalVersion("1.0.6")]
+[assembly: AssemblyInformationalVersion("1.0.7")]
 // csc.exe does not infer the target from the installed runtime. Let Windows choose modern TLS.
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 [assembly: AssemblyDescription("Windows 桌面旋展目录与应用栏，保留项目原路径")]
-[assembly: AssemblyVersion("1.0.6.0")]
-[assembly: AssemblyFileVersion("1.0.6.0")]
+[assembly: AssemblyVersion("1.0.7.0")]
+[assembly: AssemblyFileVersion("1.0.7.0")]
 namespace Deck
 {
     internal sealed class Guard
@@ -51,18 +51,29 @@ namespace Deck
                 }
                 using(var locked=new Mutex(false,LockName))
                 {
-                    try {if(!locked.WaitOne(3000)) return 0;}catch(AbandonedMutexException){}
-                    try
+                    // A scanner can still hold the journal when the parent exits.
+                    // Yield the instance lock between attempts so a new owner can
+                    // take over recovery before applying its own layout.
+                    for(int attempt=0;;attempt++)
                     {
-                        if(File.Exists(Store.Journal)||Deployment.NeedsRecovery)
+                        try {if(!locked.WaitOne(attempt==0?3000:0))return 0;}catch(AbandonedMutexException){}
+                        try
                         {
-                            Store.Prepare();
-                            try{Deployment.ReleaseIcons();}finally{Store.Recover();}
+                            if(Deployment.NeedsRecovery||ManualFiles.Exists(Store.Journal))
+                            {
+                                Store.Prepare();
+                                try{Deployment.ReleaseIcons();}finally{Store.Recover();}
+                            }
+                            return 0;
                         }
+                        catch(Exception error)
+                        {
+                            if(attempt>=5||!Session.CanRetry(error))throw;
+                        }
+                        finally{locked.ReleaseMutex();}
+                        Thread.Sleep(250<<attempt);
                     }
-                    finally{locked.ReleaseMutex();}
                 }
-                return 0;
             }catch{return 4;}
         }
     }
@@ -102,12 +113,16 @@ namespace Deck
             Entries=Choices.Selected(true,all);
             if(Entries.Count==0)Entries=all;
         }
+        internal static bool CanRetry(Exception error)
+        {
+            return !LocalRecord.Damaged(error)&&(error is IOException||error is UnauthorizedAccessException||
+                error is System.ComponentModel.Win32Exception||error is InvalidOperationException);
+        }
         internal void Pause(Exception error,bool fromDeployment)
         {
             Blocked=true;CanHide=false;
             OfferKeep=fromDeployment&&LocalRecord.Damaged(error);
-            Retryable=!LocalRecord.Damaged(error)&&(error is IOException||error is UnauthorizedAccessException||
-                error is System.ComponentModel.Win32Exception||error is InvalidOperationException);
+            Retryable=CanRetry(error);
             Warning=OfferKeep?"部署记录无法读取。可恢复备份后重试，或保留文件并停用部署。":
                 "已暂停写入，原存档保留。请在右键菜单重新读取布局。\n"+error.Message;
         }
@@ -165,6 +180,9 @@ namespace Deck
         }
         internal void Retry()
         {
+            // A dead helper cannot protect a new deployment. Finish only the
+            // interrupted restoration and leave hiding disabled until restart.
+            if(guardRestorePending){RestoreAfterGuardLoss();return;}
             if(!Blocked&&!ManualChange.Pending&&!GroupCommit.Pending)return;
             try
             {
@@ -178,6 +196,7 @@ namespace Deck
         }
         internal void Restored()
         {
+            guardRestorePending=false;
             Warning=null;OfferKeep=false;Blocked=false;Retryable=false;
             CanHide=guardian!=null&&!guardian.HasExited;
             if(Setup==null&&!Lease.Active)
@@ -186,11 +205,28 @@ namespace Deck
                 catch(Exception error){Pause(error,false);}
             }
         }
+        internal bool GuardRestorePending {get{return guardRestorePending;}}
+        bool guardRestorePending;
+        void RestoreAfterGuardLoss()
+        {
+            try
+            {
+                try{Deployment.ReleaseIcons();}finally{Lease.Restore();}
+                guardRestorePending=false;
+                Blocked=Retryable=OfferKeep=false;
+                Warning=null;
+            }
+            catch(Exception error)
+            {
+                guardRestorePending=true;
+                Pause(error,Deployment.NeedsRecovery);
+            }
+        }
         internal bool LostGuard()
         {
             if(!CanHide || guardian==null || !guardian.HasExited)return false;
             CanHide=false;
-            try{Deployment.ReleaseIcons();}finally{Lease.Restore();}
+            RestoreAfterGuardLoss();
             return true;
         }
         internal void Change(bool demo,System.Collections.Generic.List<Entry> next,bool hide)
@@ -207,7 +243,7 @@ namespace Deck
         }
         public void Dispose()
         {
-            try{if(!Blocked)Deployment.ReleaseIcons();Deployment.UsingDock=false;}
+            try{if(!Blocked||guardRestorePending)Deployment.ReleaseIcons();Deployment.UsingDock=false;}
             finally{Lease.Dispose();if(guardian!=null){guardian.Dispose();guardian=null;}}
         }
     }

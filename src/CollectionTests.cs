@@ -13,6 +13,11 @@ using System.Windows.Media.Imaging;
 
 namespace Deck
 {
+    internal sealed partial class Widget
+    {
+        internal Entry SearchTarget {get{return pageFirst;}}
+        internal void TestGroupPage(int step){TurnGroupPage(step);}
+    }
     internal static partial class Tests
     {
         // Raise native WPF events on the actual flower, sector button and list. The normal
@@ -63,6 +68,24 @@ namespace Deck
                 "multi-file picker and drop accept mixed extensions, extensionless files and an external folder once");
             Check(w.Book.Items.All(e=>e.Valid()&&e.Linked)&&File.Exists(priority)&&w.Book.Items.Any(e=>e.Path==priority&&e.IsFile),
                 "shortcuts are referenced without dereferencing their targets");
+            var batch=Enumerable.Range(0,121).Select(i=>new Entry{Group=1,Linked=true,IsFile=true,
+                Path=Path.Combine(root,"分页"+i+".txt"),Name="分页"+i+".txt"}).ToList();
+            w.Book.Items.AddRange(batch);
+            w.SetQuery("分页");
+            Check(w.SearchTarget==batch[0],"search starts on first match");
+            w.TestGroupPage(1);
+            Check(w.SearchTarget==batch[60],"Enter targets item 61 on second group page");
+            w.TestGroupPage(1);
+            Check(w.SearchTarget==batch[120],"last partial page has its own Enter target");
+            w.TestGroupPage(1);
+            Check(w.SearchTarget==batch[120],"PageDown stops at the last page");
+            w.TestGroupPage(-1);
+            Check(w.SearchTarget==batch[60],"PageUp restores the preceding target");
+            w.SetQuery("分页99");
+            Check(w.SearchTarget==batch[99],"new query resets page and target");
+            w.SetQuery("分页空");
+            Check(w.SearchTarget==null,"no match clears the previous Enter target");
+            w.Book.Items.RemoveAll(batch.Contains);
             w.SetQuery("要点");Check(w.Filtered().Count==2,"same filename in two parent folders remains selectable");
             w.SetQuery(".pdf");Check(w.Filtered().Count==1&&w.Filtered()[0].IsFile,"extension search is case insensitive");
             var doc=w.Filtered()[0];var open=Widget.FileLaunch(doc);

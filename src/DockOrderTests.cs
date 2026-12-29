@@ -174,6 +174,14 @@ namespace Deck
                 bar.Items=raw.Concat(Enumerable.Range(0,50).Select(i=>new Pin{AppId="Test."+i+"!App",Name="Item"+i})).ToList();
                 bar.Refresh(area,false);
                 var first=bar.Items;
+                var updated=first.Skip(1).ToList();
+                bar.TestHop(3);bar.Inject(updated);
+                Check(bar.Jumping&&bar.Items==first,"animation holds pending pins");
+                bar.TestPage(1);
+                Check(!bar.Jumping&&bar.VisiblePage==1&&bar.Items.SequenceEqual(updated),"paging consumes a pending pin refresh");
+                bar.TestHop(3);bar.Inject(raw.Take(2).ToList());bar.TestPage(1);
+                Check(bar.VisiblePage==0&&bar.VisibleCount==2,"paging clamps after a queued list shrinks");
+                bar.Inject(first);
                 bar.GrabTile(0);bar.OverTile(4);bar.FinishSliding();
                 Check(bar.GapAt(4)&&Math.Abs(bar.CenterOf(3)-bar.CenterOf(2)-bar.StrideForTest)<.01,
                     "the slide across the divider uses the actual visual slot centers");

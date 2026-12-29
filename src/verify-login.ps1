@@ -222,7 +222,14 @@ try {
     $currentIds = @(Get-LoginProcess | Select-Object -ExpandProperty Id | Sort-Object)
     Assert-LoginCheck ($currentIds.Count -eq 2 -and ! (Compare-Object $originalIds $currentIds)) 'duplicate login keeps the same main and helper'
     if ($script:main.Path -ne $a) { throw 'Unexpected process path.' }
-    $script:main.Kill()
+    $recovery = Join-Path $account '本地数据\桌面图标恢复.bin'
+    $lock = [IO.File]::Open($recovery,'Open','Read','None')
+    try {
+        $script:main.Kill()
+        if (!$script:main.WaitForExit(5000)) { throw 'Main did not exit' }
+        Start-Sleep -Milliseconds 900
+        Assert-LoginCheck (@(Get-LoginProcess).Count -eq 1 -and [IO.File]::Exists($hidden)) 'helper survives a busy journal after main loss'
+    } finally { $lock.Dispose() }
     Wait-LoginState { @(Get-LoginProcess).Count -eq 0 }
     Assert-LoginCheck (![IO.File]::Exists($hidden) -and [IO.File]::Exists($plan)) 'helper restores icons after main process loss'
 
@@ -231,8 +238,16 @@ try {
     Assert-LoginCheck ([IO.File]::Exists($hidden) -and (Get-FileHash -LiteralPath $plan).Hash -eq $saved) 'copy B reuses the same account and plan'
     $helper = Get-LoginProcess | Where-Object { $_.Id -ne $script:main.Id }
     if (@($helper).Count -ne 1 -or $helper.Path -ne $b) { throw 'Unexpected helper process.' }
-    $helper.Kill()
+    $lock = [IO.File]::Open($recovery,'Open','Read','None')
+    try {
+        $helper.Kill()
+        if (!$helper.WaitForExit(5000)) { throw 'Helper did not exit' }
+        Start-Sleep -Milliseconds 1600
+        Assert-LoginCheck (!$script:main.HasExited -and [IO.File]::Exists($hidden) -and [IO.File]::Exists($recovery)) 'locked recovery after helper loss keeps the UI alive and the journal intact'
+    } finally { $lock.Dispose() }
     Wait-LoginState { ![IO.File]::Exists($hidden) }
+    Wait-LoginState { ![IO.File]::Exists($recovery) }
+    Assert-LoginCheck (@(Get-LoginProcess).Count -eq 1 -and (Get-FileHash -LiteralPath $plan).Hash -eq $saved) 'unlock restores without redeploying or rewriting the plan'
     Assert-LoginCheck (!$script:main.HasExited -and [IO.File]::Exists($plan)) 'main restores icons after helper loss'
     Invoke-LoginCommand $b '--exit'
 
