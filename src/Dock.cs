@@ -302,7 +302,7 @@ namespace Deck
             var source=DesktopLinks.Desktop;
             var shared=DesktopLinks.Shared;
             var popup=new ShortcutWindow(DesktopLinks.Read(source,shared),prefs.Material==2,delegate(Pin link){
-                try{using(var launched=Process.Start(DesktopLinks.Launch(link))){}}
+                try{DesktopLinks.Activate(link,(Keyboard.Modifiers&ModifierKeys.Shift)!=0);}
                 catch(Exception ex){warn(link.Name+" 打开失败。\n"+ex.Message);}
             },delegate{
                 try{DesktopLinks.Slot("",source,shared).Activate(true);}

@@ -93,6 +93,24 @@ namespace Deck
             }
             catch { handle.Dispose(); throw; }
         }
+        // Keep the selected desktop file in place through the library commit.
+        // Attribute-only handles bypass Windows sharing checks. Request read access
+        // to reject active writers, without reading data or following a replaced link.
+        internal static SafeFileHandle HoldDesktopFile(LooseFile item)
+        {
+            var h=CreateFile(item.Path,0x81u,1,IntPtr.Zero,3,0x00300000,IntPtr.Zero);
+            if(h.IsInvalid)throw new IOException("文件不可访问或正在写入，请刷新后重试。\n"+item.Name);
+            try
+            {
+                Info v;
+                if(!GetFileInformationByHandle(h,out v)||!LooseFile.Eligible(item.Name,(FileAttributes)v.Attr)||
+                    ((long)v.CreatedHi<<32|v.CreatedLo)!=item.Created||((long)v.WriteHi<<32|v.WriteLo)!=item.Modified||
+                    ((long)v.SizeHi<<32|v.SizeLo)!=item.Bytes)
+                    throw new IOException("文件已经变化，请刷新后重新选择。\n"+item.Name);
+                return h;
+            }
+            catch{h.Dispose();throw;}
+        }
         // Read the identity and contents from the same regular file. Do not follow a substituted link.
         internal static FileStream OpenLink(string path,bool remove,out string stamp)
         {
@@ -232,6 +250,10 @@ namespace Deck
                 Fresh(Path.Combine(path,"示例.txt"),"简桌 · "+Names[i]+"\r\n\r\n这是一个独立的测试文件夹。\r\n在简桌里收起或展开时，这份文件的路径保持不变。\r\n");
             }
             Fresh(Path.Combine(Demo,"保留在外的示例.txt"),"这里是简桌的独立体验区。此文件没有加入简桌，始终可见。\r\n在组件菜单选择“还原目录，保留入口”或退出程序，已收纳的示例文件夹就会重新显示。\r\n");
+#if DECK_PREVIEW_ONLY
+            Fresh(Path.Combine(Demo,"课堂报告.txt"),"选中此文件，归入「课程」。然后从另一个分组尝试「搜全部分组」。");
+            Fresh(Path.Combine(Demo,"答辩提纲.txt"),"这个文件只在简桌的独立体验区中。试试多选，再从分组移除入口。");
+#endif
             Fresh(Path.Combine(Data,"示例标识.txt"),String.Join("\r\n",ScanSeed()));
         }
         static IEnumerable<string> ScanSeed()

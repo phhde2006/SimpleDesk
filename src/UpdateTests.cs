@@ -88,7 +88,7 @@ namespace Deck
         {
             const string prefix=ReleaseCheck.Site+"tag/v";
             var running=ReleaseCheck.Current;
-            Check(running.ToString(3)=="1.0.7","update comparisons use the three-part product version");
+            Check(running.ToString(3)=="1.0.8","update comparisons use the three-part product version");
             Check(AppDomain.CurrentDomain.SetupInformation.TargetFrameworkName==".NETFramework,Version=v4.8" &&
                 System.Net.ServicePointManager.SecurityProtocol==System.Net.SecurityProtocolType.SystemDefault,
                 "standalone test process targets .NET Framework 4.8 and uses Windows TLS defaults");

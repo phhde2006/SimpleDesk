@@ -103,8 +103,14 @@ namespace Deck
         void BindDropPanel(Border target,int k)
         {
             target.AllowDrop=true;
-            target.PreviewDragOver+=delegate(object s,DragEventArgs e){DropItems.Accept(e);};
-            target.PreviewDrop+=delegate(object s,DragEventArgs e){DropItems.Read(e,k,AddReferences);};
+            target.PreviewDragOver+=delegate(object s,DragEventArgs e){
+                if(allGroups){e.Handled=true;e.Effects=DragDropEffects.None;return;}
+                DropItems.Accept(e);
+            };
+            target.PreviewDrop+=delegate(object s,DragEventArgs e){
+                if(allGroups){e.Handled=true;e.Effects=DragDropEffects.None;return;}
+                DropItems.Read(e,k,AddReferences);
+            };
         }
     }
 

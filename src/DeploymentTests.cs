@@ -158,6 +158,7 @@ namespace Deck
                 &&!Profile.Exists&&!File.Exists(Store.Journal)&&!Deployment.Exists&&!Deployment.NeedsRecovery&&!Deployment.UsingDock
                 &&!Deployment.Hidden&&!Choices.Selected(false,Store.Scan(false)).Any(),
                 "deployment leaves the saved collection unchanged and writes no startup profile or permanent group choices");
+            FindDesktopChecks(original,book);
             // Retain the fixture for inspection and leave the normal Simulation and CollectionChecks roots fresh.
             File.Move(collection,Path.Combine(root,"测试收藏.bin"));
             Directory.Move(root,archive);

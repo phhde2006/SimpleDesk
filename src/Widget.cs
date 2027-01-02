@@ -61,9 +61,14 @@ namespace Deck
             Loaded+=delegate
             {
                 if(!live||started)return;
-                started=true;Tray();StartChecks();
+                started=true;Tray();
                 Dock=new DockLayer(prefs,DockMenu,Warn,Close);
+#if DECK_PREVIEW_ONLY
+                Title="简桌体验版";prefs.NoDock=true;
+#else
+                StartChecks();
                 Dock.StartWatching();RefreshLayers(true);
+#endif
                 ReadStatus();
                 if(ReadIssue)tray.ShowBalloonTip(5000,"简桌 · 读取未完成",IssueText,Forms.ToolTipIcon.Warning);
                 else if(!session.Quiet&&session.Warning!=null)tray.ShowBalloonTip(5000,"简桌",session.Warning,Forms.ToolTipIcon.Info);
@@ -71,6 +76,10 @@ namespace Deck
                     "已收纳 "+session.Entries.Count+" 个文件夹，原件仍在原处。右击樱花可一键复原或关闭开机自启动。",Forms.ToolTipIcon.Info);
                 CheckDesktop();
                 OfferSetup();
+#if DECK_PREVIEW_ONLY
+                if(!RequestSetup&&!session.Quiet)Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,
+                    new Action(delegate{if(!closing&&IsLoaded)ShowLooseFiles();}));
+#endif
             };
             Deactivated+=delegate{if(!dialog&&!MenuOpen&&Expanded&&!Fan.ReceivingDrop)Collapse();};
             PreviewKeyDown+=Keys;
@@ -178,6 +187,10 @@ namespace Deck
             if(panel!=null){w+=panel.Width+23;h=Math.Max(h,panel.Height+44);}
             Width=Math.Ceiling(w);Height=Math.Ceiling(h);Left=screen.Right-Width;
             Top=screen.Top+(screen.Height-Height)/2;
+#if DECK_PREVIEW_ONLY
+            // Leave the normal copy's flower available when both are running.
+            Top=Math.Max(screen.Top,Top-86*zoom);
+#endif
             UI.Move(scene,Fan,Width-Fan.W*zoom,(Height-Fan.H*zoom)/2);
             if(panel!=null)UI.Move(scene,panel,19,(Height-panel.Height)/2);
         }
@@ -191,7 +204,8 @@ namespace Deck
         internal void Redraw(bool animate)
         {
             if(panel!=null)scene.Children.Remove(panel);
-            panel=null;search=null;count=null;scroll=null;pageFirst=null;
+            panel=null;search=null;count=null;scroll=null;pageFirst=null;firstChoice=null;
+            allGroups=false;scopeButton=null;searchRows=null;groupTitle=null;addItem=null;searchHint=null;
             ui.Night=prefs.Material==2;Fan.Active=group;Fan.InvalidateVisual();
             if(group>0)BuildPanel(animate);
             Fit();
@@ -216,7 +230,7 @@ namespace Deck
         }
         void BuildPanel(bool animate)
         {
-            double w=Math.Min(356,Math.Max(215,screen.Width-292)),h=Math.Min(screen.Height-76,Math.Min(508,Math.Max(284,151+AllItems().Count(x=>x.Group==group)*43)));
+            double w=Math.Min(356,Math.Max(215,screen.Width-292)),h=ListHeight(AllItems().Count(x=>x.Group==group));
             panel=Finish.Edge(w,h,21,Finish.Back(Rect.Empty,prefs.Material,true),ui.Night,16);
             BindDropPanel(panel,group);
             var box=new Grid{Margin=new Thickness(14,12,14,9)};panel.Child=box;
@@ -225,16 +239,21 @@ namespace Deck
             var heading=new DockPanel{Margin=new Thickness(6,0,3,0)};
             var dismiss=ui.Glyph(Art.Close,"收起列表",HideList,27);
             DockPanel.SetDock(dismiss,System.Windows.Controls.Dock.Right);heading.Children.Add(dismiss);
-            var plus=ui.Glyph("M12,4 V20 M4,12 H20","添加文件或文件夹",delegate{GroupMenu(group);},28);
-            DockPanel.SetDock(plus,System.Windows.Controls.Dock.Right);heading.Children.Add(plus);
+            addItem=ui.Glyph("M12,4 V20 M4,12 H20","添加文件或文件夹",delegate{GroupMenu(group);},28);
+            DockPanel.SetDock(addItem,System.Windows.Controls.Dock.Right);heading.Children.Add(addItem);
             var mark=new Border{CornerRadius=new CornerRadius(5),Width=10,Height=10,Background=Sakura.Plates[group-1],Margin=new Thickness(0,1,9,0)};
-            heading.Children.Add(mark);var groupTitle=ui.Label(Store.Groups[group],19,ui.Ink,true);groupTitle.ToolTip="单击修改分组名称";groupTitle.Cursor=Cursors.Hand;groupTitle.MouseLeftButtonUp+=delegate{Configure(group);};heading.Children.Add(groupTitle);box.Children.Add(heading);
+            heading.Children.Add(mark);groupTitle=ui.Label(Store.Groups[group],19,ui.Ink,true);groupTitle.ToolTip="单击修改分组名称";groupTitle.Cursor=Cursors.Hand;groupTitle.MouseLeftButtonUp+=delegate{if(!allGroups)Configure(group);};heading.Children.Add(groupTitle);box.Children.Add(heading);
             var query=new DockPanel{Margin=new Thickness(12,0,7,0)};
             var lens=Art.Symbol(Art.Search,ui.Muted,18);lens.Margin=new Thickness(0,0,8,0);query.Children.Add(lens);
             var clear=ui.Glyph(Art.Close,"清空搜索",delegate{search.Clear();search.Focus();},27);
             DockPanel.SetDock(clear,System.Windows.Controls.Dock.Right);query.Children.Add(clear);
+            scopeButton=ui.ActionButton(ui.Label("搜全部分组",12.5,ui.Accent,true),"搜全部分组",ToggleSearchScope,7);
+            scopeButton.Height=28;scopeButton.Width=76;scopeButton.Margin=new Thickness(2,0,0,0);
+            ((TextBlock)scopeButton.Content).HorizontalAlignment=HorizontalAlignment.Center;
+            scopeButton.ToolTip="在本组与全部分组之间切换  Ctrl+Shift+F";
+            DockPanel.SetDock(scopeButton,System.Windows.Controls.Dock.Right);query.Children.Add(scopeButton);
             var overlay=new Grid();
-            var hint=ui.Label("搜索文件和文件夹",14,ui.Muted);hint.IsHitTestVisible=false;hint.Margin=new Thickness(2,0,0,0);overlay.Children.Add(hint);
+            searchHint=ui.Label("搜索本组",14,ui.Muted);searchHint.IsHitTestVisible=false;searchHint.Margin=new Thickness(2,0,0,0);overlay.Children.Add(searchHint);
             search=new TextBox{FontFamily=UI.Font,FontSize=15,Background=Brushes.Transparent,BorderThickness=new Thickness(0),CaretBrush=ui.Ink,
                 Foreground=ui.Ink,VerticalContentAlignment=VerticalAlignment.Center,Padding=new Thickness(0)};
             System.Windows.Automation.AutomationProperties.SetName(search,"搜索文件和文件夹");
@@ -244,6 +263,7 @@ namespace Deck
             var strip=ui.Card(12,Art.B(ui.Night?"20FFFFFF":"110F2643"),query);strip.Margin=new Thickness(3,10,3,6);
             Grid.SetRow(strip,1);box.Children.Add(strip);
             scroll=new ScrollViewer{HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,CanContentScroll=false};
+            scroll.ScrollChanged+=delegate{if(searchRows!=null)searchRows.FillViewport();};
             Grid.SetRow(scroll,2);box.Children.Add(scroll);
             var foot=new DockPanel{LastChildFill=true};
             var more=ui.Glyph(Art.More,"更多选项",MainMenu);DockPanel.SetDock(more,System.Windows.Controls.Dock.Right);foot.Children.Add(more);
@@ -253,7 +273,7 @@ namespace Deck
             count=ui.Label("",13,ui.Muted);count.Margin=new Thickness(7,0,0,0);foot.Children.Add(count);
             var line=new Border{BorderThickness=new Thickness(0,1,0,0),BorderBrush=ui.Divider,Child=foot,Margin=new Thickness(3,4,3,0),Padding=new Thickness(0,4,0,0)};
             Grid.SetRow(line,3);box.Children.Add(line);
-            search.TextChanged+=delegate{hint.Visibility=search.Text.Length==0?Visibility.Visible:Visibility.Collapsed;clear.Visibility=search.Text.Length==0?Visibility.Hidden:Visibility.Visible;Populate();};
+            search.TextChanged+=delegate{searchHint.Visibility=search.Text.Length==0?Visibility.Visible:Visibility.Collapsed;clear.Visibility=search.Text.Length==0?Visibility.Hidden:Visibility.Visible;Populate();};
             Populate();
 
             if(animate&&prefs.Animate)
@@ -263,13 +283,38 @@ namespace Deck
                 panel.BeginAnimation(OpacityProperty,new DoubleAnimation(.22,1,TimeSpan.FromMilliseconds(168)){FillBehavior=FillBehavior.Stop});
             }
         }
+        bool allGroups;
+        Button scopeButton,firstChoice,addItem;
+        TextBlock searchHint,groupTitle;
+        double ListHeight(int rows)
+        {
+            return Math.Min(screen.Height-76,Math.Min(508,Math.Max(324,151+rows*43.0)));
+        }
+        void ToggleSearchScope()
+        {
+            allGroups=!allGroups;
+            groupTitle.Text=allGroups?"全部分组":Store.Groups[group];
+            groupTitle.Cursor=allGroups?Cursors.Arrow:Cursors.Hand;
+            groupTitle.ToolTip=allGroups?"先显示当前组，再按分组顺序显示其余入口":"单击修改分组名称";
+            // Results have no single drop destination. The four sectors stay available.
+            panel.AllowDrop=!allGroups;
+            addItem.Visibility=allGroups?Visibility.Collapsed:Visibility.Visible;
+            string label=allGroups?"只搜本组":"搜全部分组";
+            ((TextBlock)scopeButton.Content).Text=label;
+            System.Windows.Automation.AutomationProperties.SetName(scopeButton,label);
+            searchHint.Text=allGroups?"搜索全部分组":"搜索本组";
+            panel.Height=ListHeight(AllItems().Count(x=>allGroups||x.Group==group));
+            Populate();Fit();search.Focus();search.CaretIndex=search.Text.Length;
+        }
         internal List<Entry> Filtered()
         {
             string q=search==null?"":search.Text.Trim();
-            return AllItems().Where(e=>e.Group==group&&(q.Length==0||e.Name.IndexOf(q,StringComparison.CurrentCultureIgnoreCase)>=0)).ToList();
+            var matches=AllItems().Where(e=>(allGroups||e.Group==group)&&(q.Length==0||e.Name.IndexOf(q,StringComparison.CurrentCultureIgnoreCase)>=0));
+            return allGroups?matches.OrderBy(e=>e.Group==group?0:e.Group).ToList():matches.ToList();
         }
         internal void SetQuery(string q){search.Text=q;}
         Entry pageFirst;
+        SearchRows searchRows;
         int groupPage,groupPages;
         void TurnGroupPage(int step)
         {
@@ -278,27 +323,87 @@ namespace Deck
         }
         void Populate(int page=0)
         {
-            var list=Filtered();var s=new StackPanel();
+            var list=Filtered();
             const int portion=60;
             groupPages=Math.Max(1,(list.Count+portion-1)/portion);
             groupPage=page=Math.Max(0,Math.Min(page,groupPages-1));
             pageFirst=list.Count==0?null:list[page*portion];
+            var visible=list.Skip(page*portion).Take(portion).ToArray();
+            var repeated=new HashSet<string>(StringComparer.CurrentCultureIgnoreCase);
+            if(allGroups){
+                var names=new HashSet<string>(StringComparer.CurrentCultureIgnoreCase);
+                foreach(var entry in list)if(!names.Add(entry.Name))repeated.Add(entry.Name);
+            }
+            bool ambiguous=pageFirst!=null&&repeated.Contains(pageFirst.Name);
+            if(ambiguous)pageFirst=null;
+            search.ToolTip=ambiguous?"有同名结果，请按 ↓ 选择具体路径后回车":"Page Up / Page Down 翻页，回车打开本页第一项";
+            System.Windows.Automation.AutomationProperties.SetHelpText(search,(string)search.ToolTip);
+            count.Text=(allGroups?"全部 · ":"")+list.Count+" 项"+(groupPages>1?"  "+(page+1)+" / "+groupPages:allGroups?"":"  ·  "+(session.Demo?"体验区":session.Lease.Active?"含隐藏目录":"仅入口"));
+            bool more=page+1<groupPages;
+            if(searchRows!=null&&searchRows.Same(visible,repeated,page,more)){
+                scroll.ScrollToTop();return;
+            }
+            firstChoice=null;searchRows=null;
+            var s=new StackPanel();
             if(page>0)s.Children.Add(ui.TextButton("上一页",delegate{Populate(page-1);}));
-            foreach(var entry in list.Skip(page*portion).Take(portion))s.Children.Add(Row(entry));
-            if(list.Count>(page+1)*portion)s.Children.Add(ui.TextButton("下一页",delegate{Populate(page+1);}));
+            if(visible.Length>0){
+                searchRows=new SearchRows(this,s,visible,repeated,page,more);
+                searchRows.FillViewport();
+            }
+            if(more)s.Children.Add(ui.TextButton("下一页",delegate{Populate(page+1);}));
             if(list.Count==0)
             {
                 s.Margin=new Thickness(0,8,0,0);
-                var empty=Art.FolderIcon(11,37);empty.Opacity=.6;s.Children.Add(empty);
-                var t=ui.Label(search.Text.Length==0?"拖入文件或文件夹，原件留在原处":"没有匹配的项目",15,ui.Muted);
+                var t=ui.Label(allGroups?"只搜索已添加的入口，未找到匹配项":search.Text.Length==0?"拖入文件或文件夹，原件留在原处":"本组没有匹配项",14,ui.Muted);
                 t.HorizontalAlignment=HorizontalAlignment.Center;t.Margin=new Thickness(0,6,0,8);s.Children.Add(t);
-                var add=ui.TextButton(search.Text.Length==0?"添加文件…":"清空搜索",delegate{if(search.Text.Length==0)PickItems(group,false);else search.Clear();});
+                var add=ui.TextButton(search.Text.Length!=0?"换个关键词":allGroups?"返回本组":"添加文件…",delegate{
+                    if(search.Text.Length!=0){search.Clear();search.Focus();}else if(allGroups)ToggleSearchScope();else PickItems(group,false);},true);
                 add.HorizontalAlignment=HorizontalAlignment.Center;s.Children.Add(add);
+                var links=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Center,Margin=new Thickness(0,7,0,0)};
+                var browse=ui.TextButton("桌面待归组",ShowLooseFiles);browse.Margin=new Thickness(0,0,7,0);links.Children.Add(browse);
+                links.Children.Add(ui.TextButton(session.Demo?"打开体验区":"打开桌面目录",OpenDesktop));
+                s.Children.Add(links);
             }
             scroll.Content=s;scroll.ScrollToTop();
-            count.Text=list.Count+" 项  ·  "+(groupPages>1?((page+1)+" / "+groupPages):session.Demo?"体验区":session.Lease.Active?"含隐藏目录":"仅入口");
         }
-        Button Row(Entry entry)
+        // Keep the 60-entry page and its keyboard target. Build the first screen now,
+        // then materialize rows just ahead of the viewport, including keyboard scrolling.
+        sealed class SearchRows
+        {
+            readonly Widget owner;
+            readonly StackPanel stack;
+            readonly Entry[] entries;
+            readonly bool[] expanded;
+            readonly bool all,more;
+            readonly int page;
+            readonly Border space=new Border{IsHitTestVisible=false};
+            int built;
+            internal SearchRows(Widget owner,StackPanel stack,Entry[] entries,HashSet<string> duplicates,int page,bool more)
+            {
+                this.owner=owner;this.stack=stack;this.entries=entries;this.more=more;this.page=page;
+                all=owner.allGroups;expanded=entries.Select(e=>duplicates.Contains(e.Name)).ToArray();
+                stack.Children.Add(space);
+            }
+            internal bool Same(Entry[] current,HashSet<string> duplicates,int index,bool hasNext)
+            {
+                return all==owner.allGroups&&page==index&&more==hasNext&&entries.SequenceEqual(current)
+                    &&expanded.SequenceEqual(current.Select(e=>duplicates.Contains(e.Name)));
+            }
+            internal void FillViewport()
+            {
+                if(this!=owner.searchRows||built>=entries.Length)return;
+                double end=built==0?0:owner.scroll.VerticalOffset+owner.scroll.ViewportHeight;
+                int requested=Math.Max(12,(int)Math.Ceiling(end/43)+4);
+                while(built<entries.Length&&built<requested)
+                {
+                    var button=owner.Row(entries[built],expanded[built]);
+                    if(built==0)owner.firstChoice=button;
+                    stack.Children.Insert(stack.Children.IndexOf(space),button);built++;
+                }
+                space.Height=(entries.Length-built)*43;
+            }
+        }
+        Button Row(Entry entry,bool repeated)
         {
             var row=new DockPanel{Margin=new Thickness(9,0,11,0)};
             var glyph=new DrawingGroup();
@@ -311,17 +416,21 @@ namespace Deck
             if(entry.IsFile)image.Source=FileGlyph(entry.Path);
             row.Children.Add(image);
             var icon=Art.Symbol(Art.Launch,ui.Muted,16);icon.Opacity=.42;DockPanel.SetDock(icon,System.Windows.Controls.Dock.Right);row.Children.Add(icon);
-            if(entry.Linked){
+            if(entry.Linked||allGroups){
                 var lines=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
                 lines.Children.Add(ui.Label(entry.Name,14.6,ui.Ink,true));
                 var parent=Path.GetDirectoryName(entry.Path);
-                lines.Children.Add(ui.Label(String.IsNullOrEmpty(parent)?entry.Path:LocalRecord.Title(parent),11.7,ui.Muted));
+                string detail=String.IsNullOrEmpty(parent)?entry.Path:LocalRecord.Title(parent);
+                if(allGroups)detail=Store.Groups[entry.Group]+"  ·  "+(repeated?entry.Path:detail);
+                var label=ui.Label(detail,12,ui.Muted);
+                if(repeated){label.TextWrapping=TextWrapping.Wrap;label.TextTrimming=TextTrimming.None;}
+                lines.Children.Add(label);
                 row.Children.Add(lines);
             }
             else row.Children.Add(ui.Label(entry.Name,15.8,ui.Ink,true));
-            var b=ui.ActionButton(row,entry.Name,delegate{Access(entry,0);},12);
-            b.Height=42;b.Margin=new Thickness(0,.5,0,.5);
-            b.ToolTip=entry.Path+"\n右键查看更多操作";
+            var b=ui.ActionButton(row,allGroups?entry.Name+"，"+Store.Groups[entry.Group]+"，"+entry.Path:entry.Name,delegate{Access(entry,0);},12);
+            b.MinHeight=42;b.Margin=new Thickness(0,.5,0,.5);
+            b.ToolTip=(allGroups?Store.Groups[entry.Group]+"\n":"")+entry.Path+"\n右键查看更多操作";
             b.MouseRightButtonUp+=delegate(object sender,MouseButtonEventArgs e){e.Handled=true;ItemMenu(entry);};
             b.PreviewKeyDown+=delegate(object sender,KeyEventArgs e){if(e.Key==Key.Apps){ItemMenu(entry);e.Handled=true;}};
             return b;
@@ -330,11 +439,20 @@ namespace Deck
         {
             if(Fan.IsOpen && group==0 && (e.Key==Key.Up||e.Key==Key.Down)){Fan.Rotate(e.Key==Key.Up?-1:1);e.Handled=true;}
             if(e.Key==Key.Escape){if(MenuOpen)menu.Close();else Collapse();e.Handled=true;}
+            if(e.Key==Key.F&&Keyboard.Modifiers==(ModifierKeys.Control|ModifierKeys.Shift)){
+                if(group==0)SetGroup(previous);
+                if(!e.IsRepeat)ToggleSearchScope();e.Handled=true;return;
+            }
             if(e.Key==Key.F&&Keyboard.Modifiers==ModifierKeys.Control)
             {if(group==0)SetGroup(previous);search.Focus();search.SelectAll();e.Handled=true;}
             if(group>0&&search!=null&&search.IsKeyboardFocused)
             {
-                if(e.Key==Key.Enter){e.Handled=true;if(!e.IsRepeat&&pageFirst!=null)Access(pageFirst,0);}
+                if(e.Key==Key.Enter){
+                    e.Handled=true;
+                    if(!e.IsRepeat&&pageFirst!=null)Access(pageFirst,0);
+                    else if(!e.IsRepeat&&firstChoice!=null)count.Text="同名 · 请按 ↓ 选择";
+                }
+                else if(e.Key==Key.Down&&firstChoice!=null){e.Handled=true;firstChoice.Focus();}
                 else if(e.Key==Key.PageUp||e.Key==Key.PageDown)
                 {e.Handled=true;TurnGroupPage(e.Key==Key.PageUp?-1:1);}
             }
@@ -345,6 +463,14 @@ namespace Deck
         void DockMenu(Pin selected)
         {
             NewMenu();
+#if DECK_PREVIEW_ONLY
+            menu.Primary("桌面待归组","只查看独立体验区中的样例",ShowLooseFiles);
+            if(ReadIssue)menu.Add("重新读取布局",delegate{RetryReads(true);});
+            menu.Add("打开体验区",OpenDesktop);
+            menu.Add("分组与入口…",delegate{Configure(0);});
+            menu.Line();
+            menu.Add("退出体验版",Close,true);menu.Show();
+#else
             bool paused=session.Blocked||ManualChange.Pending||GroupCommit.Pending;
             if(paused)
             {
@@ -366,9 +492,10 @@ namespace Deck
             if(ReadIssue)menu.Add("重新读取布局",delegate{RetryReads(true);},true);
             if(selected!=null)menu.Add("从底栏移除",delegate{Safe(delegate{Dock.SetEntryHidden(selected,true);});},true);
             menu.Add("分组与入口…",delegate{Configure(0);},true);
+            menu.Add("桌面待归组",ShowLooseFiles,true);
             menu.Add("添加文件到分组…",SelectDestination);
             menu.Add("管理文件夹…",Manage);
-            menu.Add(session.Demo?"打开体验区":"打开桌面目录",delegate{Safe(delegate{OpenFolder(Store.Root(session.Demo));Collapse();});});
+            menu.Add(session.Demo?"打开体验区":"打开桌面目录",OpenDesktop);
             if(!SetupActive)menu.Add(session.Lease.Active?"还原目录，保留入口":"重新收纳…",delegate{
                 if(session.Lease.Active)Safe(delegate{session.Lease.Restore();Profile.Disarm();RefreshSetup();});
                 else Manage();
@@ -406,6 +533,7 @@ namespace Deck
             }
             menu.Line();menu.Add(CheckTitle(newer,updateBusy),delegate{BuildUpdateMenu().Show();},newer!=null);
             menu.Add("退出并还原",Close);menu.Show();
+#endif
         }
         void PickLink()
         {

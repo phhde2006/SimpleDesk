@@ -82,6 +82,7 @@ namespace Deck
                 buffer.Clear();int index;
                 if(shell.GetIconLocation(buffer,buffer.Capacity,out index)==0)
                     pin.IconPath=Environment.ExpandEnvironmentVariables(buffer.ToString().Trim(' ','"'));
+                if(BrowserWindows.Supports(pin.Target))pin.BrowserAppId=BrowserWindows.LinkId(obj);
                 return true;
             }
             catch(COMException){return false;}

@@ -10,12 +10,12 @@ using System.Globalization;
 
 [assembly: AssemblyTitle("简桌")]
 [assembly: AssemblyProduct("简桌 · SimpleDesk")]
-[assembly: AssemblyInformationalVersion("1.0.7")]
+[assembly: AssemblyInformationalVersion("1.0.8")]
 // csc.exe does not infer the target from the installed runtime. Let Windows choose modern TLS.
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 [assembly: AssemblyDescription("Windows 桌面旋展目录与应用栏，保留项目原路径")]
-[assembly: AssemblyVersion("1.0.7.0")]
-[assembly: AssemblyFileVersion("1.0.7.0")]
+[assembly: AssemblyVersion("1.0.8.0")]
+[assembly: AssemblyFileVersion("1.0.8.0")]
 namespace Deck
 {
     internal sealed class Guard
@@ -268,6 +268,10 @@ namespace Deck
         [STAThread]
         static int Main(string[] args)
         {
+#if DECK_PREVIEW_ONLY
+            // Even a double click with no arguments must use the isolated demo.
+            LaunchScope.Preview=true;
+#endif
             if(args.Length>0&&args[0]=="--demo")
             {
                 LaunchScope.Preview=true;

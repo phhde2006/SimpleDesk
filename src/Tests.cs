@@ -29,8 +29,12 @@ namespace Deck
         }
         static string Fingerprint(string root)
         {
+            return FileMarks(Directory.GetFiles(root,"*",SearchOption.AllDirectories));
+        }
+        static string FileMarks(IEnumerable<string> files)
+        {
             using(var sha=SHA256.Create())
-                return String.Join("\n",Directory.GetFiles(root,"*",SearchOption.AllDirectories).OrderBy(p=>p).Select(p=>
+                return String.Join("\n",files.OrderBy(p=>p).Select(p=>
                     p+" "+File.GetAttributes(p)+" "+File.GetLastWriteTimeUtc(p).Ticks+" "+Convert.ToBase64String(sha.ComputeHash(File.ReadAllBytes(p)))));
         }
         static void Pump(int ms)
@@ -125,6 +129,7 @@ namespace Deck
             DockOrderChecks();
             ShortcutCopyChecks();
             CollectionChecks(w,bar,area,s,preview);
+            FindChecks(w,s);
             if(preview)Render("crescent",area,w,bar,true);
             int[] sizes={0,3,5,2,2};
             for(int i=1;i<5;i++)
@@ -286,6 +291,10 @@ namespace Deck
             try
             {
                 if(Directory.Exists(Store.Demo)||Directory.Exists(Store.Data))throw new IOException("Use a fresh test output directory.");
+                if(args.Length==1&&args[0]=="--find-window"){
+                    FindWindowChecks();
+                    Console.WriteLine("TOTAL "+done+" passed");return 0;
+                }
                 Art.SaveIcon(Path.Combine(Store.Home,"Stack.ico"));
                 using(var fresh=new Session())Check(!fresh.Demo && !fresh.Entries.Any() && !Profile.Load(fresh) && !Directory.Exists(Store.Demo),"fresh profile has empty groups and never seeds or hides desktop items");
                 ManualRecoveryChecks();

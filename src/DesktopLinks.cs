@@ -113,6 +113,19 @@ namespace Deck
             // Keep equally named links with different arguments accessible. Tooltips show the actual path.
             return links.OrderBy(x=>x.Name,StringComparer.CurrentCultureIgnoreCase).ToList();
         }
+        internal static IntPtr BrowserWindow(Pin item,bool fresh)
+        {
+            if(fresh||!item.Link.EndsWith(".lnk",StringComparison.OrdinalIgnoreCase))return IntPtr.Zero;
+            // Re-read only the selected link. The popup list intentionally contains paths only.
+            var pin=Pins.Shortcut(item.Link,false);
+            return pin!=null && BrowserWindows.Supports(pin.Target)?pin.FindWindow():IntPtr.Zero;
+        }
+        internal static void Activate(Pin item,bool fresh)
+        {
+            var start=Launch(item);
+            if(Pin.SwitchTo(BrowserWindow(item,fresh)))return;
+            using(var launched=Process.Start(start)){}
+        }
         internal static ProcessStartInfo Launch(Pin item)
         {
             if(item==null||!LocalRecord.LocalPath(item.Link)||!IsLink(item.Link)||!File.Exists(item.Link)||

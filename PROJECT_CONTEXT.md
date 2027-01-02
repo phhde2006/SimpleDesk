@@ -1,5 +1,17 @@
 # 简桌 · 项目说明
 
+快照 SD-1.0.8-local · 2026-12-29 23:41 +08:00 · `main` · 写文档前 HEAD `3fe2ad4dfed1b9ffbf9fa8fa810672884ca2f3ac` · 本轮源码、测试与文档仅在本地，未提交。
+
+## 查找与桌面待归组
+
+- SD-63。分组号 0 仍表示面板关闭。默认按本组匹配名称和扩展名，切换「搜全部分组」或在窗口内按 `Ctrl+Shift+F` 保留关键词并返回第一页。先列当前组，再依次列其余组。跨组结果仅来自 `AllItems()`，不扫描磁盘。跨组页首与任一页重名时清空回车目标，按 ↓ 选择具体路径。切换分组或重开面板恢复本组模式。多组列表没有拖放目的地，扇区仍支持明确拖入。
+- `Widget.SearchRows` 保留每页 60 项，先渲染 12 项，按滚动位置预建后续行。复用须同时匹配范围、页号、是否有下一页、入口序列和同名状态。空列表清空首项与焦点，含混结果不沿用旧目标。
+- SD-64。只在打开「桌面待归组」及刷新时后台读取 `Store.Root(session.Demo)` 顶层。仅含普通 PDF、DOCX、XLSX、PPTX、TXT、PNG、JPG、JPEG。排除已归组路径、隐藏项、系统项、离线项、重解析点、需召回项及以 `~$` 开头的文件。按修改时间降序，再按文件名排序。每页 20 项，允许跨页多选。有已选项在筛选外时不能提交。
+- `LooseFiles` 只保留一次窗口会话中的元数据。关闭、重新加载时取消旧结果。提交校验根目录身份、路径、属性、创建与修改时间、大小、可访问性和收藏当前状态。持有禁止写入及删除共享的文件句柄，复用 `Session.AddToGroup` 及原 `items-1` 记录。不创建新索引，不读取正文。普通文件仍为路径引用，不能保证识别同路径且元数据相同的内容替换。复原保留收藏，移除入口不动原件。
+- SD-65。隔离体验构建强制 `LaunchScope.Preview=true`。无参数也在 EXE 旁的「体验会话」启动，默认弹出样例清单，原版自启、底栏和更新流程不在体验版中启动。常规构建无参数会操作正常账户，隔离测试只用 `--demo`。
+
+## 历史基线 · v1.0.7
+
 快照 SD-1.0.7 · 2026-12-29 22:15 +08:00 · `main` · 基线 `ef15a6781b9e72770784f0e99bc8e8aefa4094d6` · 本次源码、测试与文档随 `v1.0.7` 一同提交。
 
 ## 恢复、图标与分页
@@ -100,15 +112,28 @@
 
 ## 构建与复验
 
-在仓库根目录用 **Windows PowerShell 5.1** 执行。命令为每次测试建立独立目录，避免覆盖正在运行的程序。构建只依赖系统框架、WPF 和内置的 64 位 C# 编译器。
+在独立 Windows 桌面或独立测试账户中，用 **Windows PowerShell 5.1** 从仓库根目录执行。窗口测试需要独占测试桌面的焦点。每轮新建输出目录。构建只依赖系统框架、WPF 和内置的 64 位 C# 编译器。
 
 ```powershell
 $qa = Join-Path ([IO.Path]::GetTempPath()) ('DeckQA-' + [guid]::NewGuid().ToString('N'))
 & '.\src\build.ps1' -Destination $qa -Tests
+& '.\src\build.ps1' -Destination $qa -PreviewOnly
+$keyFolder = New-Item -ItemType Directory -Path (Join-Path $qa 'FindWindow')
+Copy-Item -LiteralPath (Join-Path $qa 'DeckTests.exe') -Destination $keyFolder.FullName
+& (Join-Path $keyFolder.FullName 'DeckTests.exe') --find-window
+if ($LASTEXITCODE) { throw '搜索窗口检查失败' }
 & (Join-Path $qa 'DeckTests.exe')
 if ($LASTEXITCODE) { throw '功能检查失败' }
 & '.\src\verify-login.ps1' -WorkRoot $qa -Executable (Join-Path $qa 'VerifyDesktop.exe')
 & '.\src\verify.ps1' -WorkRoot $qa -Executable (Join-Path $qa '简桌.exe')
+& '.\src\verify-find.ps1' -WorkRoot $qa
+```
+
+本地测试在此结束。单独体验时仅构建 `-PreviewOnly`，在可写目录打开 `简桌体验版.exe`。不要无参数运行常规的 `简桌.exe`。保护性测试 `verify-find.ps1` 仅接受体验版程序集，另建子目录验证。结果见 [验证记录](docs/verification.md)。
+
+仅供将来正式打包参考，本轮未执行。
+
+```powershell
 & '.\src\package.ps1' -Executable (Join-Path $qa '简桌.exe') -Destination (Join-Path $qa 'release')
 ```
 

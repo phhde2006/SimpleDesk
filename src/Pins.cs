@@ -15,6 +15,7 @@ namespace Deck
     internal sealed class Pin
     {
         internal string Name, Link, Target, AppId, Arguments, IconPath, WorkingDirectory, NamespaceTarget;
+        internal string BrowserAppId;
         internal bool IsFolder, IsPmos, Manual, Priority, DesktopGroup, IdentityIncomplete;
         internal BitmapSource Image;
         internal static readonly string Shell=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe");
@@ -75,6 +76,7 @@ namespace Deck
         }
         internal IntPtr FindWindow(IEnumerable<Pin> items=null,bool fresh=false)
         {
+            if(BrowserWindows.Supports(Target))return BrowserWindows.Find(this,fresh);
             return WindowForClick(fresh,items,LookupWindow);
         }
         IntPtr LookupWindow()
@@ -102,14 +104,17 @@ namespace Deck
             },IntPtr.Zero);
             return result;
         }
+        internal static bool SwitchTo(IntPtr found)
+        {
+            if(found==IntPtr.Zero)return false;
+            if(Win.IsIconic(found))Win.ShowWindowAsync(found,9);
+            // A denied foreground request must not fall through to another launch.
+            Win.SetForegroundWindow(found);
+            return true;
+        }
         internal void Activate(bool newWindow,IEnumerable<Pin> items=null)
         {
-            IntPtr found=FindWindow(items,newWindow);
-            if(found!=IntPtr.Zero)
-            {
-                if(Win.IsIconic(found))Win.ShowWindowAsync(found,9);
-                Win.SetForegroundWindow(found);return;
-            }
+            if(SwitchTo(FindWindow(items,newWindow)))return;
             using(var p=Process.Start(StartInfo())){}
         }
     }

@@ -30,7 +30,11 @@ namespace Deck
         void ReadStatus()
         {
             if(tray==null)return;
+#if DECK_PREVIEW_ONLY
+            tray.Text=ReadIssue?"简桌体验版 · 读取未完成，右击重试":"简桌体验版 · 右击可退出";
+#else
             tray.Text=ReadIssue?"简桌 · 读取未完成，右击重试":"简桌 · 单击展开，右击设置";
+#endif
             if(!ReadIssue){retryCount=0;prompted=false;retryRequested=false;return;}
             if(!prompted){retryAt=DateTime.UtcNow.AddMilliseconds(Backoff[0]);prompted=true;}
         }

@@ -41,6 +41,7 @@ namespace Deck
         {
             string root=Path.Combine(Store.Home,"快捷入口测试");
             ShortcutPickerChecks(Path.Combine(root,"选择器"));
+            BrowserWindowChecks(Path.Combine(root,"浏览器"));
             string desk=Path.Combine(root,"用户桌面"),common=Path.Combine(root,"公共桌面"),folder=Path.Combine(desk,"快捷方式");
             Directory.CreateDirectory(folder);Directory.CreateDirectory(common);
             var main=Path.Combine(desk,"画册 & 春天.lnk");
