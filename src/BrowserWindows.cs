@@ -117,8 +117,14 @@ namespace Deck
             return Store.Same(requested,"Default")&&knownIds&&
                 (Store.Same(windowId,"MSEdge")||Store.Same(windowId,"Chrome"));
         }
+#if DECK_TESTS
+        internal static Func<Pin,bool,IntPtr> TestFind;
+#endif
         internal static IntPtr Find(Pin pin,bool fresh)
         {
+#if DECK_TESTS
+            if(TestFind!=null)return TestFind(pin,fresh);
+#endif
             if(fresh)return IntPtr.Zero;
             string requested=RequestedProfile(pin);
             if(requested==null)return IntPtr.Zero;

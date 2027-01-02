@@ -104,9 +104,15 @@ namespace Deck
             },IntPtr.Zero);
             return result;
         }
+#if DECK_TESTS
+        internal static Func<IntPtr,bool> TestSwitch;
+#endif
         internal static bool SwitchTo(IntPtr found)
         {
             if(found==IntPtr.Zero)return false;
+#if DECK_TESTS
+            if(TestSwitch!=null)return TestSwitch(found);
+#endif
             if(Win.IsIconic(found))Win.ShowWindowAsync(found,9);
             // A denied foreground request must not fall through to another launch.
             Win.SetForegroundWindow(found);

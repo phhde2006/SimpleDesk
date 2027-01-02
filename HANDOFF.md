@@ -1,22 +1,28 @@
-# 简桌 · v1.0.8 本地体验交接
+# 简桌 · v1.0.8 正式发布交接
 
-快照 SD-1.0.8-local · 2026-12-29 23:41 +08:00 · `main` · 写文档前 HEAD `3fe2ad4dfed1b9ffbf9fa8fa810672884ca2f3ac` · 本轮源码、测试与文档仅在本地，未提交。
+快照 SD-1.0.8 · 2027-01-02 · `main` · 发布标签 `v1.0.8` · 相对基线 `v1.0.7`（`3fe2ad4dfed1b9ffbf9fa8fa810672884ca2f3ac`）已同步发布至腾讯云（默认）与 GitHub。
+
+[默认下载 · 腾讯云](https://square-skunk-d0gab3zbhc73fea03-1558121591.tcloudbaseapp.com/simpledesk/SimpleDesk-v1.0.8-win-x64.zip)　·　[GitHub 下载](https://github.com/phhde2006/SimpleDesk/releases/download/v1.0.8/SimpleDesk-v1.0.8-win-x64.zip)　·　[校验清单](https://github.com/phhde2006/SimpleDesk/releases/download/v1.0.8/SHA256SUMS.txt)　·　[发行说明](https://github.com/phhde2006/SimpleDesk/releases/tag/v1.0.8)　·　[验证记录](docs/verification.md)　·　[待办](TODO.md)
 
 ## 当前交付
 
-本轮止于本地测试。不要推送、打标签、发布到 GitHub 或腾讯云，也不要替换日常安装。下文 v1.0.7 和双渠道说明是历史记录。未生成公开安装包。体验版与正常构建共用功能代码，存档、实例锁和样例目录独立。
+本版融合 12-29 v1.0.8 本地体验能力（跨组查找、桌面待归组、体验版构建）、12-30 浏览器窗口配置级复用修复（已另保留纯热修历史分支 `hotfix/1.0.7-browser`）与 2027-01-02 审计补强（单分组同名保护一致性 + 4 处真实生产接线回归测试），同步上线腾讯云静态托管 `/simpledesk/` 与 GitHub Release `v1.0.8`。
 
 | 编号 | 已实现 | 本轮通过 |
 | --- | --- | --- |
-| SD-63 | `Widget.cs`、`ItemActions.cs` 支持同词跨组查找，同名项显示完整路径并要求明确选择。每页 60 项，按需构建屏外行 | `FindTests.cs` 检查第 1、61、121 项、筛选、空结果、滚动和键盘焦点。1,000 个入口换词至下一次 WPF 绘制的 P95 为 62.6 毫秒 |
-| SD-64 | `LooseFiles.cs`、`LooseWindow.cs`、`Folders.cs` 在打开或刷新时枚举桌面顶层文档和图片，复核后批量写入已有收藏 | `FindDesktopChecks` 验证部署前后新增的文件、复原和移除入口。变动、移走、写入占用、读档失败和旧快照均拒绝整批 |
-| SD-65 | `build.ps1 -PreviewOnly` 生成 `简桌体验版.exe`。双击自动进入体验区，可直接退出，不开底栏监听、自动更新或登录启动 | `verify-find.ps1` 对无参启动、筛选外选择、占用后重试、归组、搜索、退出及重开做 15 项实窗检查 |
+| SD-63 | `Widget.cs`、`ItemActions.cs` 支持同词跨组查找，**同组与跨组**同名项均显示完整路径并禁止页首隐式回车；每页 60 项，按需构建屏外行 | `FindTests.cs` 覆盖单分组/跨组同名保护、全路径显示、第 1/61/121 项、翻页与空结果；`--find-window` 8/8 通过 |
+| SD-64 | `LooseFiles.cs`、`LooseWindow.cs`、`Folders.cs` 按需枚举桌面顶层文档与图片，复核后批量写入已有收藏 | `FindDesktopChecks` 验证部署前后新增、复原和移除入口；变动、移走、占用、读档失败与旧快照均整批拒绝 |
+| SD-65 | `build.ps1 -PreviewOnly` 生成独立 `简桌体验版.exe`（不启底栏监听、自动更新或登录自启） | `verify-find.ps1` 15/15 实窗检查通过 |
+| SD-67 | `BrowserWindows.cs`、`PinShell.cs`、`Pins.cs`、`DesktopLinks.cs`、`Dock.cs` 实现浏览器多配置窗口精准复用 | `BrowserWindowTests.cs` 覆盖规则测试及 `PinShell.cs:L85`、`Pins.cs:L79`、`DesktopLinks.cs:L116-L128`、`Dock.cs:L295,L305` 4 处真实生产接线端到端回归 |
 
-按 [PROJECT_CONTEXT](PROJECT_CONTEXT.md#构建与复验) 在独立 Windows 桌面用 Windows PowerShell 5.1 复验。最终构建和五组检查均退出 0。功能 695 项、键盘及渲染窗口 5 项、模拟登录 47 项、常规 EXE 的体验模式 10 项、隔离体验版 15 项，共 772 项通过。另用 v1.0.7 与 v1.0.8 源码编译的临时探针做 7 项收藏往返检查，也全部通过。详见 [验证记录](docs/verification.md)。
+按 [PROJECT_CONTEXT](PROJECT_CONTEXT.md#构建与复验) 在独立临时目录用 Windows PowerShell 5.1 完成构建与五组测试，全部退出码 0：功能测试 `DeckTests.exe` 730 项、`--find-window` 8 项、`verify-login.ps1` 47 项、`verify.ps1` 10 项、`verify-find.ps1` 15 项，**合计 810 项全部通过**。唯一正式发布包校验值：
 
-**排查经验。** 仅取属性的文件句柄未能拦住写入占用，已改为申请读权限、只允许共享读，保持句柄到收藏保存完毕。未读取文件正文。比对复原前后时须区分部署临时图标与用户原件。测试现要求归组期间全部文件不变，复原后只剩原有文件及新到文件。
+```text
+889457ba6e22e8d6be751c7203c3a1fa2a02bab02b896859c0641f2983058c05  SimpleDesk-v1.0.8-win-x64.zip
+2eb7fe51fa73dda0e69be2c52cb683d519fa8acf6158b95e53c1da19c5ec934e  SimpleDesk/简桌.exe
+```
 
-**接手顺序。** 如后续仍限本地，可在独立账户先做 [SD-66](TODO.md) 的资源管理器定位与关联打开核对，再接 SD-45、SD-40 真实注销与重启。SD-22 混合缩放仍未验证。SD-60 旧镜像同步保持暂停。备选的临时取件篮未实现，需另行确定范围。退出体验版即可回到原有环境，不需迁移、复原或删除日常数据。
+**接手顺序。** 后续仍在独立账户核对 [SD-66](TODO.md) 的资源管理器定位与关联打开，再接 SD-45、SD-40 真实注销与重启，以及 SD-22 混合缩放。本机日常安装已从临时对话目录迁移至固定安装目录 `%LOCALAPPDATA%\Programs\SimpleDesk\`，用户存档仍位于 `%LOCALAPPDATA%\SimpleDesk\本地数据`。
 
 ## 历史交接 · v1.0.7
 

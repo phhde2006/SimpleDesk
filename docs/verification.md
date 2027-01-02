@@ -1,4 +1,23 @@
-# 简桌 v1.0.8 本地验证记录
+# 简桌 v1.0.8 正式发布验证记录
+
+2027-01-02 · Windows x64 · .NET Framework 4.8 · Windows PowerShell 5.1。按[复验步骤](../PROJECT_CONTEXT.md#构建与复验)在新建隔离目录执行完整构建、五组测试与唯一单次正式打包（`/warn:4 /warnaserror+` 零警告）。
+
+| 检查 | 通过 | 覆盖 |
+| --- | ---: | --- |
+| DeckTests.exe | 730 | 原有回归 + 浏览器规则 + `PinShell.cs:L85` / `Pins.cs:L79` / `DesktopLinks.cs:L116-L128` / `Dock.cs:L295,L305` 4 处真实接线回归 + 单分组跨页同名保护 |
+| DeckTests.exe --find-window | 8 | WPF 路由键盘事件与焦点遍历，单分组与跨组同名回车保护、完整路径显示、↓ 显式选择、全页 60 行、翻页与空结果 |
+| verify-login.ps1 | 47 | 模拟登录与部署，读档被占用和主程序、助手分别中断 |
+| verify.ps1 | 10 | 常规程序在体验模式下的窗口、单实例和恢复 |
+| verify-find.ps1 | 15 | 双击等效无参启动、筛选外选择保护、独占占用、归组、跨组查找、退出与重开 |
+
+五组测试退出码均为 0，**合计 810 项通过，0 失败，0 跳过**。唯一正式发布包与程序校验值如下：
+
+```text
+889457ba6e22e8d6be751c7203c3a1fa2a02bab02b896859c0641f2983058c05  SimpleDesk-v1.0.8-win-x64.zip
+2eb7fe51fa73dda0e69be2c52cb683d519fa8acf6158b95e53c1da19c5ec934e  SimpleDesk/简桌.exe
+```
+
+## v1.0.8 早期本地体验记录（2026-12-29）
 
 2026-12-29 · Windows x64 · .NET Framework 4.8 · Windows PowerShell 5.1。按[复验步骤](../PROJECT_CONTEXT.md#构建与复验)在新建目录、独立 Windows 桌面上运行。常规构建只以 `--demo` 方式启动。测试使用模拟账户与生成的样例，日常安装和用户存档未被替换。
 

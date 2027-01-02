@@ -115,6 +115,23 @@ namespace Deck
                     &&w.TestFilterKey(Key.PageUp)&&w.SearchTarget==items[60],"PageDown and PageUp set the right target on pages 2, 3 and 2");
                 w.SetQuery("无匹配");
                 Check(w.SearchTarget==null&&w.FirstChoice==null&&w.TestFilterKey(Key.Enter),"empty result consumes Enter without a target");
+                // Single-group duplicate name protection & explicit full path display
+                items.Clear();
+                string singleA=Path.Combine(Store.Home,"单组甲","同名报告.pdf"),singleB=Path.Combine(Store.Home,"单组乙","同名报告.pdf");
+                items.Add(new Entry{Name="同名报告.pdf",Linked=true,IsFile=true,Path=singleA,Group=1});
+                items.Add(new Entry{Name="同名报告.pdf",Linked=true,IsFile=true,Path=singleB,Group=1});
+                items.Add(new Entry{Name="唯一报告.pdf",Linked=true,IsFile=true,Path=Path.Combine(Store.Home,"单组丙","唯一报告.pdf"),Group=1});
+                ClickFind(w.ScopeSwitch); // return to single-group scope
+                w.SetGroup(1);w.SetQuery("报告");NextResultFrame();
+                Check(!w.AllScope&&w.SearchTarget==null&&w.FirstChoice!=null&&
+                    AutomationProperties.GetName(w.FirstChoice).EndsWith(singleA,StringComparison.Ordinal)&&
+                    w.TestFilterKey(Key.Enter)&&w.SearchStatus.Contains("同名"),
+                    "single-group duplicate suppresses implicit Enter and displays full path");
+                Check(w.TestFilterKey(Key.Down)&&w.FirstChoice.IsKeyboardFocused,
+                    "single-group duplicate allows Down to focus the explicit path choice");
+                w.SetQuery("唯一报告");NextResultFrame();
+                Check(!w.AllScope&&w.SearchTarget!=null&&w.SearchTarget.Name=="唯一报告.pdf",
+                    "single-group unique query keeps normal Enter target");
                 items.Clear();
                 for(int i=0;i<1000;i++){
                     string name="资料样本"+i.ToString("D4")+".pdf";
@@ -209,6 +226,25 @@ namespace Deck
             Check(!w.AllScope&&w.SearchTarget==null&&panel.AllowDrop,"return to original group keeps text and restores drops");
             ClickFind(w.ScopeSwitch);w.HideList();w.SetGroup(2);
             Check(!w.AllScope&&w.Filtered().All(e=>e.Group==2),"new panel defaults to its own group");
+            // Single-group cross-page duplicate protection (items 0 and 60 share the same name inside Group 2)
+            var singleDup=new List<Entry>();
+            for(int i=0;i<62;i++){
+                string name=(i==0||i==60)?"单组跨页同名.pdf":"单组文件"+i+".pdf";
+                singleDup.Add(new Entry{Group=2,IsFile=true,Linked=true,Name=name,
+                    Path=Path.Combine(Store.Home,"单组目录"+i,"同父名",name)});
+            }
+            book.Items.AddRange(singleDup);
+            w.SetGroup(2);w.SetQuery("单组");
+            Check(!w.AllScope&&w.SearchTarget==null&&w.FirstChoice!=null&&
+                AutomationProperties.GetName(w.FirstChoice).EndsWith(singleDup[0].Path,StringComparison.Ordinal),
+                "single-group cross-page duplicate suppresses implicit Enter and exposes full path");
+            w.TestGroupPage(1);
+            Check(!w.AllScope&&w.SearchTarget==null&&w.FirstChoice!=null&&
+                AutomationProperties.GetName(w.FirstChoice).EndsWith(singleDup[60].Path,StringComparison.Ordinal),
+                "single-group duplicate on page two also requires explicit path selection");
+            w.SetQuery("单组文件15.pdf");
+            Check(!w.AllScope&&w.SearchTarget==singleDup[15],"single-group unique match keeps Enter target");
+            book.Items.RemoveAll(singleDup.Contains);
             book.Items.RemoveAll(sample.Contains);w.HideList();
 
             string root=Store.Root(true);

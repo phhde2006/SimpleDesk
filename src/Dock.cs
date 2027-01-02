@@ -389,6 +389,8 @@ namespace Deck
         internal void TestHop(int index){BeginHop(tiles[index]);}
         internal void Inject(List<Pin> pins){Receive(pins);}
         internal void TestPage(int delta){Flip(delta);}
+        internal void TestRun(int index){Run(tiles[index]);}
+        internal ShortcutWindow TestShortcuts{get{return shortcuts;}}
 #endif
     }
 }

@@ -330,10 +330,8 @@ namespace Deck
             pageFirst=list.Count==0?null:list[page*portion];
             var visible=list.Skip(page*portion).Take(portion).ToArray();
             var repeated=new HashSet<string>(StringComparer.CurrentCultureIgnoreCase);
-            if(allGroups){
-                var names=new HashSet<string>(StringComparer.CurrentCultureIgnoreCase);
-                foreach(var entry in list)if(!names.Add(entry.Name))repeated.Add(entry.Name);
-            }
+            var names=new HashSet<string>(StringComparer.CurrentCultureIgnoreCase);
+            foreach(var entry in list)if(!names.Add(entry.Name))repeated.Add(entry.Name);
             bool ambiguous=pageFirst!=null&&repeated.Contains(pageFirst.Name);
             if(ambiguous)pageFirst=null;
             search.ToolTip=ambiguous?"有同名结果，请按 ↓ 选择具体路径后回车":"Page Up / Page Down 翻页，回车打开本页第一项";
@@ -416,19 +414,20 @@ namespace Deck
             if(entry.IsFile)image.Source=FileGlyph(entry.Path);
             row.Children.Add(image);
             var icon=Art.Symbol(Art.Launch,ui.Muted,16);icon.Opacity=.42;DockPanel.SetDock(icon,System.Windows.Controls.Dock.Right);row.Children.Add(icon);
-            if(entry.Linked||allGroups){
+            if(entry.Linked||allGroups||repeated){
                 var lines=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
                 lines.Children.Add(ui.Label(entry.Name,14.6,ui.Ink,true));
                 var parent=Path.GetDirectoryName(entry.Path);
                 string detail=String.IsNullOrEmpty(parent)?entry.Path:LocalRecord.Title(parent);
                 if(allGroups)detail=Store.Groups[entry.Group]+"  ·  "+(repeated?entry.Path:detail);
+                else if(repeated)detail=entry.Path;
                 var label=ui.Label(detail,12,ui.Muted);
                 if(repeated){label.TextWrapping=TextWrapping.Wrap;label.TextTrimming=TextTrimming.None;}
                 lines.Children.Add(label);
                 row.Children.Add(lines);
             }
             else row.Children.Add(ui.Label(entry.Name,15.8,ui.Ink,true));
-            var b=ui.ActionButton(row,allGroups?entry.Name+"，"+Store.Groups[entry.Group]+"，"+entry.Path:entry.Name,delegate{Access(entry,0);},12);
+            var b=ui.ActionButton(row,allGroups?entry.Name+"，"+Store.Groups[entry.Group]+"，"+entry.Path:repeated?entry.Name+"，"+entry.Path:entry.Name,delegate{Access(entry,0);},12);
             b.MinHeight=42;b.Margin=new Thickness(0,.5,0,.5);
             b.ToolTip=(allGroups?Store.Groups[entry.Group]+"\n":"")+entry.Path+"\n右键查看更多操作";
             b.MouseRightButtonUp+=delegate(object sender,MouseButtonEventArgs e){e.Handled=true;ItemMenu(entry);};

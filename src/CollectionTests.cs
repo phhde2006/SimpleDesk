@@ -34,6 +34,7 @@ namespace Deck
         static void CollectionChecks(Widget w,DockLayer bar,Rect area,Session session,bool preview)
         {
             DesktopLinkChecks();
+            BrowserWiringChecks(bar,area);
             var initial=Personal.Load();
             Check(initial.Labels.SequenceEqual(Store.Defaults)&&initial.Favorite==""&&initial.Priority==""&&initial.Editor==""&&!initial.Locked,
                 "no program, favorite or personal labels required on a new account");
