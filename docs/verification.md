@@ -4,10 +4,10 @@
 
 | 检查 | 通过 | 覆盖 |
 | --- | ---: | --- |
-| DeckTests.exe | 730 | 原有回归 + 浏览器规则 + `PinShell.cs:L85` / `Pins.cs:L79` / `DesktopLinks.cs:L116-L128` / `Dock.cs:L295,L305` 4 处真实接线回归 + 单分组跨页同名保护 |
+| DeckTests.exe | 730 | 原有回归 + 浏览器规则 + `PinShell.cs:L85` / `Pins.cs:L79` / `DesktopLinks.cs:L116-L128` / `Dock.cs:L295,L305` 4 处生产接线路由回归（测试态通过 `#if DECK_TESTS` 钩子验证路由，正式版 EXE 零钩子；真实浏览器多窗口切换另留独立账户复核）+ 单分组跨页同名保护 |
 | DeckTests.exe --find-window | 8 | WPF 路由键盘事件与焦点遍历，单分组与跨组同名回车保护、完整路径显示、↓ 显式选择、全页 60 行、翻页与空结果 |
 | verify-login.ps1 | 47 | 模拟登录与部署，读档被占用和主程序、助手分别中断 |
-| verify.ps1 | 10 | 常规程序在体验模式下的窗口、单实例和恢复 |
+| verify.ps1 | 10 | 常规程序在体验模式下的窗口、单实例和恢复（含 PASS 10 `offline journal recovery after both processes stop` 实际执行通过，无 SKIP） |
 | verify-find.ps1 | 15 | 双击等效无参启动、筛选外选择保护、独占占用、归组、跨组查找、退出与重开 |
 
 五组测试退出码均为 0，**合计 810 项通过，0 失败，0 跳过**。唯一正式发布包与程序校验值如下：

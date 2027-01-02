@@ -162,7 +162,7 @@ Get-FileHash -Algorithm SHA256 -LiteralPath '.\SimpleDesk-v1.0.8-win-x64.zip'
 | 腾讯云 | 仅读取腾讯云的单行 `SHA256SUMS.txt`。发现更高版本时，用 `HEAD` 确认同目录下对应版本的 x64 ZIP 可用 | 腾讯云 ZIP 下载地址 |
 | GitHub | 只检查 GitHub 正式版及对应安装包 | GitHub 正式发布页 |
 
-本次 v1.0.7 发布在 [GitHub](https://github.com/phhde2006/SimpleDesk/releases/latest)。如果自动检查仍显示旧版，请选择「GitHub」后点击「立即检查」。简桌不会自行下载、安装或覆盖文件。下载后可按上面的命令核对 SHA-256。
+本版 v1.0.8 已同步发布在腾讯云（默认）与 [GitHub](https://github.com/phhde2006/SimpleDesk/releases/latest)。自动模式优先检查腾讯云，检查失败时回退到 GitHub。简桌不会自行下载、安装或覆盖文件。下载后可按上面的命令核对 SHA-256。
 
 **从 v1.0.2 或更早版本升级**　先退出旧版，备份原目录中的「本地数据」。**首次运行新版前，把新的 `简桌.exe` 放进旧程序所在的同一目录，再用 Windows 资源管理器双击打开。** 从其他目录首次运行时，简桌无法找到旧版的相邻存档。请保留原账户、目录名和数据。已部署的布局会继续使用，未部署的旧账户继续手动管理。
 

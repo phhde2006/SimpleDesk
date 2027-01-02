@@ -131,7 +131,7 @@ if ($LASTEXITCODE) { throw '功能检查失败' }
 
 本地测试在此结束。单独体验时仅构建 `-PreviewOnly`，在可写目录打开 `简桌体验版.exe`。不要无参数运行常规的 `简桌.exe`。保护性测试 `verify-find.ps1` 仅接受体验版程序集，另建子目录验证。结果见 [验证记录](docs/verification.md)。
 
-仅供将来正式打包参考，本轮未执行。
+本地五组测试通过后，对同一份经测试验证的 `简桌.exe` 执行单次正式打包：
 
 ```powershell
 & '.\src\package.ps1' -Executable (Join-Path $qa '简桌.exe') -Destination (Join-Path $qa 'release')
